@@ -19,13 +19,21 @@ Open `http://127.0.0.1:8000/docs`.
 - `app/models/schemas.py`: Pydantic schemas and enums
 - `app/services/builder.py`: design-time spec drafting
 - `app/services/validator.py`: spec validation
-- `app/services/orchestrator.py`: bounded run loop
-- `app/services/scheduler.py`: scheduler / idempotency key
-- `app/services/policy.py`: outbound policy decision
-- `app/services/audit.py`: append-only audit event interface
+- `app/services/orchestrator.py`: bounded run loop (8 steps / 6 tool calls / 2 retries / 180s)
+- `app/services/scheduler.py`: cron scheduler, leader lock, slot idempotency, in-memory/Redis queue
+- `app/services/policy.py`: outbound policy decision (autonomy, recipient, blocked domains, PII, budget)
+- `app/services/audit.py`: append-only audit events, cost ledger and trace store
+- `app/services/delivery.py`: single-use 24h approvals and exactly-once delivery with retries
+- `app/services/worker.py`: queue consumer that updates run state and audit
+- `app/services/runtime.py`: wires runtime components and exposes run/approval/trace operations
+- `app/services/clock.py`: UTC clock helpers
 - `app/tools/catalogue.py`: closed six-tool catalogue
-- `app/tools/gateway.py`: typed tool gateway
+- `app/tools/gateway.py`: typed tool gateway with validation, approval gate, rate limits and timeouts
+- `app/tools/ssrf.py`: SSRF URL/DNS guard
+- `app/tools/errors.py`: typed tool and policy errors
 
 ## Status
 
-This is a framework, not a complete implementation. Routes use in-memory stores for now; persistence, auth, queue and real tool adapters are tracked in Issues.
+Routes use in-memory stores for now; persistence, auth and real external tool adapters remain future work. The runtime workstream implements scheduling, bounded orchestration, the six-tool gateway, policy checks, approvals/delivery, and append-only audit/cost/trace records.
+
+Run tests with `pytest -q` and lint with `ruff check app tests`.

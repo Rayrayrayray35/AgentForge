@@ -29,6 +29,8 @@ class RunState(str, Enum):
     AWAITING_APPROVAL = "awaiting_approval"
     DELIVERED = "delivered"
     REJECTED = "rejected"
+    EXPIRED = "expired"
+    DELIVERY_FAILED = "delivery_failed"
     FAILED = "failed"
     BUDGET_STOPPED = "budget_stopped"
 
@@ -63,7 +65,11 @@ class Run(BaseModel):
     trace_id: str
     steps: int = 0
     tool_calls: int = 0
+    cost_usd: float = 0.0
+    approval_id: str | None = None
     error: str | None = None
+    started_at: datetime | None = None
+    finished_at: datetime | None = None
 
 
 class Approval(BaseModel):
@@ -72,7 +78,9 @@ class Approval(BaseModel):
     status: str = "pending"
     preview: str = ""
     recipient: str = "owner"
+    policy_reason: str = ""
     expires_at: datetime | None = None
+    used_at: datetime | None = None
 
 
 class ToolCall(BaseModel):

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
@@ -22,8 +22,29 @@ def _new_spec(draft: SpecDraft, spec_id: str | None = None, version: int = 1) ->
         **draft.model_dump(),
         version=version,
         status=SpecStatus.DRAFT,
-        created_at=datetime.utcnow(),
+        created_at=datetime.now(UTC),
     )
+
+
+def reset_spec_store() -> None:
+    _store.clear()
+    _versions.clear()
+
+
+def get_spec_version(spec_id: str, version: int | None = None) -> AgentSpec | None:
+    if version is None:
+        return _store.get(spec_id)
+    for candidate in _versions.get(spec_id, []):
+        if candidate.version == version:
+            return candidate
+    spec = _store.get(spec_id)
+    if spec is not None and spec.version == version:
+        return spec
+    return None
+
+
+def list_published_specs() -> list[AgentSpec]:
+    return [spec for spec in _store.values() if spec.status == SpecStatus.PUBLISHED]
 
 
 @router.post("", response_model=AgentSpec)
