@@ -16,6 +16,16 @@ SAD（System Analysis and Design）课程项目。用户用自然语言描述一
 
 详细分工见 [`docs/team-plan.md`](docs/team-plan.md)。
 
+### Workstreams & ownership
+
+| Workstream | Owner | Issue | 当前状态 |
+|---|---|---|---|
+| Backend / Spec & Builder | 杨哲骐 | [#1](https://github.com/Rayrayrayray35/AgentForge/issues/1) | 首版已落地：draft/validate/version/publish API，6 个测试通过；下一步接 PostgreSQL 与 provider adapter |
+| Runtime / Tools & Policy | 宋金昊 | [#2](https://github.com/Rayrayrayray35/AgentForge/issues/2) | 框架与接口占位；待实现 Scheduler、Orchestrator、Gateway、Policy、Approval/Delivery |
+| Frontend / UX | 丁子峻 | [#3](https://github.com/Rayrayrayray35/AgentForge/issues/3) | 框架与页面占位；待实现 Spec Studio、Runs、Approvals 与 Trace/Cost 视图 |
+
+分工原则：每个人对自己的 workstream 端到端负责；跨边界字段/状态变更先在本 Issue 或 ADR 对齐，再改代码。共享责任包括接口契约、端到端 demo、CI 和最终文档。
+
 ## Architecture in one minute
 
 - **Design time**: `Studio API` → `Builder Agent` → `Spec Validator` → 版本化、不可变的 Agent Spec。
