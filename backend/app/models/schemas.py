@@ -1,0 +1,83 @@
+from __future__ import annotations
+
+from datetime import datetime
+from enum import Enum
+from typing import Any
+
+from pydantic import BaseModel, Field
+
+
+class ToolName(str, Enum):
+    SEARCH_WEB = "search_web"
+    FETCH_PAGE = "fetch_page"
+    READ_FEED = "read_feed"
+    PARSE_DOCUMENT = "parse_document"
+    DIFF_SNAPSHOT = "diff_snapshot"
+    SEND_DIGEST = "send_digest"
+
+
+class SpecStatus(str, Enum):
+    DRAFT = "draft"
+    VALIDATED = "validated"
+    PUBLISHED = "published"
+    ARCHIVED = "archived"
+
+
+class RunState(str, Enum):
+    QUEUED = "queued"
+    RUNNING = "running"
+    AWAITING_APPROVAL = "awaiting_approval"
+    DELIVERED = "delivered"
+    REJECTED = "rejected"
+    FAILED = "failed"
+    BUDGET_STOPPED = "budget_stopped"
+
+
+class SpecDraft(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    prompt: str = Field(min_length=1, max_length=4000)
+    schedule: str = Field(default="0 8 * * *", description="Cron expression in local timezone")
+    tools: list[ToolName] = Field(default_factory=list)
+    autonomy_level: int = Field(default=1, ge=0, le=2)
+    owner_id: str = "owner"
+
+
+class AgentSpec(SpecDraft):
+    id: str
+    version: int = 1
+    status: SpecStatus = SpecStatus.DRAFT
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class ValidationResult(BaseModel):
+    valid: bool
+    errors: list[str] = Field(default_factory=list)
+
+
+class Run(BaseModel):
+    id: str
+    spec_id: str
+    spec_version: int
+    state: RunState = RunState.QUEUED
+    scheduled_at: datetime | None = None
+    trace_id: str
+    steps: int = 0
+    tool_calls: int = 0
+    error: str | None = None
+
+
+class Approval(BaseModel):
+    id: str
+    run_id: str
+    status: str = "pending"
+    preview: str = ""
+    recipient: str = "owner"
+    expires_at: datetime | None = None
+
+
+class ToolCall(BaseModel):
+    tool: ToolName
+    args: dict[str, Any] = Field(default_factory=dict)
+    status: str = "requested"
+    latency_ms: int | None = None
+    cost_usd: float | None = None
