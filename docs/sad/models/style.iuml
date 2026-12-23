@@ -1,0 +1,43 @@
+skinparam defaultFontName Microsoft YaHei
+skinparam defaultFontSize 15
+skinparam defaultFontColor #172D46
+skinparam titleFontSize 20
+skinparam titleFontColor #173659
+skinparam shadowing false
+skinparam backgroundColor #FFFFFF
+skinparam ArrowColor #475E7A
+skinparam ArrowFontColor #294765
+skinparam ArrowFontSize 13
+skinparam RoundCorner 10
+skinparam Padding 6
+skinparam nodesep 30
+skinparam ranksep 38
+skinparam NoteBackgroundColor #FFF4D9
+skinparam NoteBorderColor #DC9328
+skinparam stateBackgroundColor #E2F6F4
+skinparam stateBorderColor #167C78
+skinparam StateStartColor #173659
+skinparam StateEndColor #173659
+skinparam rectangleBorderColor #7394B6
+skinparam rectangleBackgroundColor #F6F9FD
+skinparam usecaseBorderColor #3776AC
+skinparam usecaseBackgroundColor #E8F2FF
+skinparam actorBorderColor #1E506A
+skinparam actorBackgroundColor #DEF0FE
+skinparam nodeBorderColor #4387AA
+skinparam nodeBackgroundColor #F2F8FD
+skinparam databaseBackgroundColor #E2F6F4
+skinparam databaseBorderColor #167C78
+skinparam classBackgroundColor #F4F9FE
+skinparam classHeaderBackgroundColor #D5EAFE
+skinparam classBorderColor #427399
+skinparam classAttributeIconSize 0
+skinparam sequence {
+ ParticipantBackgroundColor #E3F3FE
+ ParticipantBorderColor #4387AA
+ LifeLineBorderColor #8EADC3
+ GroupBackgroundColor #DAF2F0
+ GroupBorderColor #579C9C
+ GroupHeaderFontColor #095C59
+}
+hide footbox

@@ -1,0 +1,27 @@
+@startuml
+!include style.iuml
+title M09a   桌面版部署  /  0.2.0
+node "Windows 电脑" {
+ node "本机浏览器" {
+  artifact "React SPA" as ui
+ }
+ node "AgentForge.exe  /  单个服务进程" {
+  component "FastAPI + 静态资源" as api
+  component "生命周期任务\n每 10 秒检查" as timer #D8F5F0
+  component "Runtime\n内存队列与 Worker" as rt #D8F5F0
+  component "六工具及策略门\n模拟来源与投递" as sim #FFE6C7
+  component "Store\n事务保存与恢复" as store
+ }
+ database "data/agentforge.sqlite3\ncheckpoint · audit · ledger" as sql
+}
+ui --> api : HTTP 127.0.0.1:8765
+api --> rt : 手动运行与决策
+timer --> rt : 启用时按 UTC 调度
+rt --> sim : 限额与审批
+api --> store : 写请求与状态变化
+timer --> store : 事件变化
+store --> sql : 本机文件
+note bottom of sim
+  不调用真实模型或邮件供应商
+end note
+@enduml

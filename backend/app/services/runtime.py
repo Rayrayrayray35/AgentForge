@@ -15,6 +15,7 @@ from app.services.delivery import (
     ApprovalStateError,
     DeliveryResult,
     DeliveryService,
+    check_binding,
 )
 from app.services.orchestrator import RunOrchestrator
 from app.services.policy import PolicyEngine
@@ -71,6 +72,7 @@ class Runtime:
         self.allowed_domains = list(allowed_domains) if allowed_domains is not None else None
         self.blocked_domains = list(blocked_domains) if blocked_domains is not None else None
         self.spec_resolver = spec_resolver or _default_spec_resolver
+        self.schedule_enabled = False
         self.runs: dict[str, Run] = {}
         self._last_delivery: DeliveryResult | None = None
 
@@ -223,7 +225,10 @@ class Runtime:
         run = self.runs.get(run_id)
         if run is None:
             return None
-        return self.trace_store.get(run.trace_id)
+        trace = self.trace_store.get(run.trace_id)
+        if trace is not None:
+            trace["audit"] = self.audit.events_for(run.trace_id)
+        return trace
 
     def _update_run_trace(
         self,
@@ -252,6 +257,7 @@ class Runtime:
                     "error": error,
                     "finished_at": run.finished_at.isoformat(),
                     "cost_usd": run.cost_usd,
+                    "cost_entries": self.cost_ledger.entries_for(run.trace_id),
                     "tool_calls": trace.get("tool_calls", []),
                     "tool_call_count": trace.get("tool_call_count", run.tool_calls),
                     "approval": (
@@ -265,19 +271,43 @@ class Runtime:
                 delivery = self._last_delivery
                 if delivery is not None and delivery.approval_id == run.approval_id:
                     trace["delivery"] = delivery.to_dict()
+            if "budget" in trace:
+                trace["budget"].update(cost_usd=run.cost_usd, tool_calls=run.tool_calls)
             self.trace_store.save(run.trace_id, trace)
+        self.audit.emit(run.trace_id, "run.finished", run_id=run.id, state=state.value,
+                        cost_usd=run.cost_usd, approval_id=run.approval_id)
+
+    def bound_run(self, approval_id: str) -> Run:
+        self.refresh_approvals()
+        approval = self.approvals.get(approval_id)
+        ctx = self.approvals.context_for(approval_id)
+        check_binding(approval, ctx)
+        run = self.runs.get(approval.run_id)
+        if (not run or run.state != RunState.AWAITING_APPROVAL or run.approval_id != approval.id
+                or run.spec_version != ctx["spec_version"] or run.spec_id != ctx["spec_id"]
+                or run.trace_id != ctx["trace_id"] or approval.status != "pending"):
+            raise ApprovalStateError("运行已结束或未关联此审批")
+        trace = self.trace_store.get(run.trace_id) or {}
+        spec = self.spec_resolver(run.spec_id, run.spec_version)
+        if (not spec or spec.status != "published" or trace.get("state") != "awaiting_approval"
+                or trace.get("approval") != approval.model_dump(mode="json")
+                or not (trace.get("policy") or {}).get("allowed")):
+            raise ApprovalStateError("发布版本或审批凭据无效")
+        return run
+
+    def cancel_pending(self, spec_id: str) -> None:
+        self.refresh_approvals()
+        for run in self.runs.values():
+            if run.spec_id == spec_id and run.state == RunState.AWAITING_APPROVAL:
+                self.approvals.cancel(run.approval_id)
+                self._update_run_trace(run, state=RunState.CANCELLED)
+
 
     def approve_and_deliver(
         self, approval_id: str
     ) -> tuple[Approval, DeliveryResult, Run | None]:
-        approval = self.approvals.get(approval_id)
-        if approval.status == "pending":
-            approval = self.approvals.approve(approval_id)
-        elif approval.status == "approved":
-            if approval.used_at is not None:
-                raise ApprovalStateError("approval has already been used")
-        else:
-            raise ApprovalStateError(f"approval is {approval.status}")
+        self.bound_run(approval_id)
+        approval = self.approvals.approve(approval_id)
 
         context = self.approvals.context_for(approval_id)
         trace_id = context.get("trace_id")
@@ -312,6 +342,7 @@ class Runtime:
         return updated, delivery_result, (run.model_copy(deep=True) if run is not None else None)
 
     def reject_approval(self, approval_id: str) -> tuple[Approval, Run | None]:
+        self.bound_run(approval_id)
         approval = self.approvals.reject(approval_id)
         context = self.approvals.context_for(approval_id)
         trace_id = context.get("trace_id")
@@ -353,6 +384,8 @@ class Runtime:
     def get_approval(self, approval_id: str) -> Approval | None:
         self.refresh_approvals()
         return self.approvals.find(approval_id)
+
+
 
 
 _runtime: Runtime | None = None

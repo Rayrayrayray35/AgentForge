@@ -1,0 +1,40 @@
+@startuml
+!include style.iuml
+title M12   运行、取证与分流  /  UC-08
+autonumber
+participant "调度器 / API" as S
+queue "内存队列" as Q
+participant "Worker" as W
+participant "Orchestrator" as O #D8F5F0
+participant "工具网关" as G
+participant "策略与审批" as P #FFE6C7
+database "运行记录" as D
+S -> Q : 定时键为 Spec + UTC 分钟，手动键独立
+alt 键已存在
+ Q --> S : 跳过重复槽位，手动重复返回 409
+else 新任务
+ Q -> W : spec_id、version、trace_id
+ W -> D : 读取锁定版本及历史费用
+ W -> O : 传入可用预算和同版本正常投递数
+ alt 估价超过限额
+ O -> D : budget_stopped，预检不调用工具
+ else 预算允许
+ loop 已声明的信息工具与快照比较
+ O -> G : 校验参数、限制调用次数
+ G --> O : 观察结果或受控错误
+ end
+ O -> P : 按来源、内容、费用、收件人和自主级别判断
+ alt 策略拒绝
+ O -> D : failed，无投递
+ else 需人工审批
+ P -> D : 保存预览及上下文
+ O -> D : awaiting_approval，转 M13
+ else L2 满足条件
+ P -> P : 创建自动批准记录并复查
+ P -> G : send_digest
+ G --> O : 模拟投递结果
+ O -> D : 记录终态及费用
+ end
+ end
+end
+@enduml

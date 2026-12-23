@@ -9,11 +9,12 @@ from app.services.runtime import get_runtime
 router = APIRouter(prefix="/approvals", tags=["approvals"])
 
 
-# Only the orchestrator may create an approval; it binds run, preview, recipient
-# and pinned spec version. Do not expose an arbitrary approval-creation route.
 @router.get("", response_model=list[Approval])
 def list_approvals() -> list[Approval]:
     return get_runtime().list_approvals()
+
+
+# Only the orchestrator may create an approval with a pinned version.
 
 
 @router.post("/{approval_id}/approve", response_model=Approval)

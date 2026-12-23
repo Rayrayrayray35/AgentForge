@@ -1,29 +1,36 @@
-from __future__ import annotations
-
-from app.models.schemas import SpecDraft, ValidationResult
+from app.models.schemas import SpecDraft, ToolName, ValidationResult
+from app.services.policy import MAX_RUN_COST_USD
+from app.services.scheduler import parse_cron
 from app.tools.catalogue import TOOL_CATALOGUE
+from app.tools.gateway import TOOL_COSTS_USD
 
 
 class SpecValidator:
-    """Validates the non-LLM parts of an Agent Spec.
-
-    Production code also checks source reachability, policy and cost. This
-    skeleton checks the schema-level invariants used by the UI and tests.
-    """
-
     def validate(self, spec: SpecDraft) -> ValidationResult:
-        errors: list[str] = []
-        if not spec.name.strip():
-            errors.append("name is required")
-        if not spec.prompt.strip():
-            errors.append("prompt is required")
-        if len(spec.tools) == 0:
-            errors.append("at least one tool is required")
-        for tool in spec.tools:
-            if tool not in TOOL_CATALOGUE:
-                errors.append(f"unknown tool: {tool}")
-        if not (0 <= spec.autonomy_level <= 2):
-            errors.append("autonomy_level must be 0, 1 or 2")
-        if len(spec.schedule.split()) != 5:
-            errors.append("schedule must be a 5-field cron expression")
-        return ValidationResult(valid=not errors, errors=errors)
+        errors = {}
+        for field in ("name", "prompt", "owner_id"):
+            if not getattr(spec, field).strip():
+                errors[field] = f"{field} 不能为空"
+        if not spec.tools or ToolName.SEND_DIGEST not in spec.tools:
+            errors["tools"] = "tools 需要简报投递工具"
+        elif len(set(spec.tools)) != len(spec.tools):
+            errors["tools"] = "tools 不可重复"
+        elif any(t not in TOOL_CATALOGUE for t in spec.tools):
+            errors["tools"] = "tools 存在未授权工具"
+        elif not set(spec.tools).difference({ToolName.SEND_DIGEST, ToolName.DIFF_SNAPSHOT}):
+            errors["tools"] = "tools 至少需要一种信息来源"
+        if not 0 <= spec.autonomy_level <= 2:
+            errors["autonomy_level"] = "autonomy_level 只能是 0、1 或 2"
+        try:
+            parse_cron(spec.schedule)
+        except (ValueError, OverflowError):
+            errors["schedule"] = "schedule 请检查 Cron 字段及范围"
+        estimate = round(sum(TOOL_COSTS_USD.get(t, 0) for t in spec.tools), 6)
+        if estimate > MAX_RUN_COST_USD:
+            errors["tools"] = "tools 预估费用超过单次预算"
+        return ValidationResult(
+            valid=not errors,
+            errors=list(errors.values()),
+            field_errors=errors,
+            estimated_cost_usd=estimate,
+        )

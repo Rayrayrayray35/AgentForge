@@ -4,7 +4,11 @@
 
 SAD（System Analysis and Design）课程项目。用户用自然语言描述一个周期性的信息简报需求，AgentForge 生成一份可检查、可验证、可版本化的 Agent Specification，并在**封闭的六工具目录**与**人工审批门**下运行。
 
-> 当前仓库是 **项目框架 / 设计基线落地版**：目录、接口骨架、领域模型、团队分工和 ADR 已就位；具体实现按 `docs/team-plan.md` 与 Issues 推进。
+> **本机原型 0.2.0** 已集成运行分支与前端，提供 SQLite 存储、可开关定时、隔离试跑、审批与预算控制。外部来源和投递为模拟。[启动与复测](docs/ui/README.md) · [接口](docs/api-contract.md) · [逐项验收](docs/SAD-review.md)。下方分工与目标架构保留课程基线。
+
+## SAD 课程验收材料
+
+[验收索引](docs/sad/README.md) · [需求追踪矩阵](docs/sad/RTM.md) · [模型图册](docs/sad/models/README.md) · [测试报告](docs/sad/TEST.md) · [用户验收](docs/sad/uat/README.md)
 
 ## Team
 
@@ -20,9 +24,9 @@ SAD（System Analysis and Design）课程项目。用户用自然语言描述一
 
 | Workstream | Owner | Issue | 当前状态 |
 |---|---|---|---|
-| Backend / Spec & Builder | 杨哲骐 | [#1](https://github.com/Rayrayrayray35/AgentForge/issues/1) | 首版已落地：draft/validate/version/publish API，6 个测试通过；下一步接 PostgreSQL 与 provider adapter |
-| Runtime / Tools & Policy | 宋金昊 | [#2](https://github.com/Rayrayrayray35/AgentForge/issues/2) | 框架与接口占位；待实现 Scheduler、Orchestrator、Gateway、Policy、Approval/Delivery |
-| Frontend / UX | 丁子峻 | [#3](https://github.com/Rayrayrayray35/AgentForge/issues/3) | 框架与页面占位；待实现 Spec Studio、Runs、Approvals 与 Trace/Cost 视图 |
+| Backend / Spec & Builder | 杨哲骐 | [#1](https://github.com/Rayrayrayray35/AgentForge/issues/1) | 已有版本 API、校验、模板与适配器协议。待接入 PostgreSQL 和真实模型 |
+| Runtime / Tools & Policy | 宋金昊 | [#2](https://github.com/Rayrayrayray35/AgentForge/issues/2) | 运行分支已集成，桌面版单进程调度与模拟投递通过测试 |
+| Frontend / UX | 丁子峻 | [#3](https://github.com/Rayrayrayray35/AgentForge/issues/3) | 本地三页、版本对比、试运行、审批与账本已联调 |
 
 分工原则：每个人对自己的 workstream 端到端负责；跨边界字段/状态变更先在本 Issue 或 ADR 对齐，再改代码。共享责任包括接口契约、端到端 demo、CI 和最终文档。
 

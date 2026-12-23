@@ -1,0 +1,38 @@
+@startuml
+!include style.iuml
+title M11   从描述到发布  /  UC-04、05、06、07
+autonumber
+actor "成员" as U
+participant "简报工作室" as S
+participant "Spec API" as A
+participant "Builder / Validator" as V #D8F5F0
+participant "隔离 Runtime" as R #FFE6C7
+database "本地存储" as D
+U -> S : 描述简报（1–500 字符）
+S -> A : POST /specs/draft
+A -> V : 按模板提取时间、选择工具
+V --> S : 通过 API 返回可编辑草稿
+U -> S : 调整字段并保存
+alt 首次创建
+ S -> A : POST /specs
+else 修改已有版本
+ S -> A : POST /specs/{id}/revisions?version=N
+end
+A -> D : 保存新版本草稿
+S -> A : POST /specs/{id}/validate
+A -> V : 校验字段、Cron 和工具，估算费用
+alt 无效
+ A --> S : valid=false，返回字段错误
+else 有效
+ A -> D : 保存 validated
+ opt 发布前试运行
+ S -> A : POST /specs/{id}/dry-run?version=N
+ A -> R : 强制 L1，使用独立运行状态
+ R --> S : 返回预览，不进入正式审批或账本
+ end
+ U -> S : 确认发布
+ S -> A : POST /specs/{id}/publish?version=N
+ A -> D : 保存 published
+ A --> S : 显示已锁定的版本号
+end
+@enduml

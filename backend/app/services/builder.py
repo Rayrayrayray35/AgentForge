@@ -1,8 +1,101 @@
 from __future__ import annotations
 
-from typing import ClassVar
+import re
+from typing import ClassVar, Protocol
 
 from app.models.schemas import SpecDraft, ToolName
+
+
+OUT_OF_SCOPE_MESSAGE = (
+    "AgentForge 只支持周期性信息简报类任务，例如汇总新闻、RSS、报告或文档更新并生成简报；"
+    "代码、创作、翻译、交易、出行预订或闲聊类请求不在支持范围内。"
+)
+
+
+class OutOfScopeError(ValueError):
+    """The request is outside the recurring-briefing product boundary."""
+
+
+# Hard out-of-family intents. These are intentionally narrow: a briefing can
+# contain words such as "写" or "生成" when it asks for a digest or summary, so
+# the object of the action matters more than the verb.
+_HARD_OUT_OF_SCOPE: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"(?:写|做|实现|开发|编写|制作|设计|搭建|修复|调试|debug|部署)"
+        r".{0,20}(?:代码|程序|脚本|函数|算法|网站|网页|页面|应用|app|游戏|小程序|数据库|"
+        r"sql|api|接口|爬虫|系统|插件|简历|作文|论文|文案|诗|小说|故事|邮件|计划书|ppt|海报)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:翻译|润色|改写|校对|解释|解答|解)"
+        r".{0,12}(?:这|一下|这段|这篇|句子|文字|文章|论文|问题|方程|数学|英文|中文)"
+    ),
+    re.compile(
+        r"(?:订|预订|购买|买|转账|付款|支付|预约|取消)"
+        r".{0,12}(?:机票|火车票|酒店|餐厅|会议室|订单|航班|车票|房)"
+    ),
+    re.compile(r"(?:发给|发到|发送到|发邮件给|给.{1,12}发邮件|给.{1,12}转账|给.{1,12}打电话|发微信)"),
+    re.compile(r"(?:画|绘制|生成|制作).{0,8}(?:图片|图像|插画|海报|头像|logo|音乐|歌曲|音频|视频)"),
+    re.compile(r"(?:每天|每日|每周|每月).{0,8}(?:提醒我|叫我|给我讲个故事|讲一个故事)"),
+    re.compile(r"(?:推荐|讲个笑话|讲一个笑话|聊聊天|陪我聊|你好|你是谁|你叫什么|你能做什么)"),
+    re.compile(r"(?:天气怎么样|查天气|明天天气|今天天气)"),
+    re.compile(r"(?:算一下|计算一下|解方程|解这个|微积分|几何题|作业题)"),
+    re.compile(r"(?:删除|清空|格式化|关机|重启).{0,8}(?:文件|数据库|电脑|系统)"),
+)
+
+# Positive evidence that this is an information briefing request. Out-of-family
+# prompts are refused instead of being turned into a fake draft by the fallback.
+_SCOPE_SIGNAL = re.compile(
+    r"(?:简报|摘要|汇总|日报|周报|月报|简讯|快报|情报|资讯|新闻|动态|更新|变化|趋势|对比|"
+    r"快照|订阅|rss|feed|atom|博客|公告|发布|报告|文档|pdf|网页|文章|来源|引用|出处|监测|追踪|"
+    r"跟踪|监控|整理|提炼|提取|总结|digest|brief|roundup|summary|newsletter|monitor|track|"
+    r"recap|update|changes|snapshot|sources?|citations?|report|article|blog|announcement|release)",
+    re.IGNORECASE,
+)
+
+
+def _is_in_scope(prompt: str) -> bool:
+    text = prompt.strip()
+    if not text:
+        return False
+    if any(pattern.search(text) for pattern in _HARD_OUT_OF_SCOPE):
+        return False
+    return bool(_SCOPE_SIGNAL.search(text))
+
+
+class DraftProvider(Protocol):
+    def draft(self, prompt: str) -> SpecDraft: ...
+
+
+def schedule_for(text: str) -> str:
+    """Extract a conservative subset of weekly/daily schedules in UTC."""
+    days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    weekly = re.search(r"(?:每周|星期|周)([一二三四五六日天])", text)
+    day = next((str(i + 1) for i, d in enumerate(days) if d in text.lower()), "*")
+    if weekly:
+        day = str("一二三四五六日天".index(weekly[1]) % 7 + 1) if weekly[1] != "天" else "7"
+    if "工作日" in text or "weekday" in text.lower():
+        day = "1-5"
+    clock = re.search(
+        r"(?<![0-9])([0-9]{1,2})(?:[:：]([0-9]{2})|点(?:([0-9]{1,2})分)?|\s*(?:am|pm))",
+        text,
+        re.IGNORECASE,
+    )
+    hour, minute = 8, 0
+    if clock:
+        hour = int(clock[1])
+        minute = int(clock[2] or clock[3] or 0)
+        if hour < 12 and re.search(r"下午|晚上|\bpm\b|\dpm", text, re.IGNORECASE):
+            hour += 12
+        if hour == 12 and re.search(r"凌晨|\bam\b|\dam", text, re.IGNORECASE):
+            hour = 0
+    if hour > 23 or minute > 59:
+        raise ValueError("请检查时间，小时范围为 0–23，分钟范围为 0–59")
+    if "北京时间" in text:
+        if hour < 8:
+            day = "0-4" if day == "1-5" else str(int(day) - 1) if day.isdigit() else day
+        hour = (hour - 8) % 24
+    return f"{minute} {hour} * * {day}"
 
 
 class BuilderAgent:
@@ -15,11 +108,21 @@ class BuilderAgent:
 
     _KEYWORDS: ClassVar[list[tuple[tuple[str, ...], list[ToolName]]]] = [
         (("rss", "feed", "atom"), [ToolName.READ_FEED]),
-        (("pdf", "document", "report", "file"), [ToolName.PARSE_DOCUMENT]),
+        (("pdf", "document", "report", "file", "文档", "报告"), [ToolName.PARSE_DOCUMENT]),
     ]
+
+    def __init__(self, provider: DraftProvider | None = None):
+        self.provider = provider
 
     def draft(self, prompt: str) -> SpecDraft:
         text = prompt.strip()
+        if not _is_in_scope(text):
+            raise OutOfScopeError(OUT_OF_SCOPE_MESSAGE)
+        if self.provider:
+            try:
+                return SpecDraft.model_validate(self.provider.draft(text))
+            except (TimeoutError, ConnectionError, ValueError):
+                pass
         name = text[:48] if text else "Untitled briefing"
 
         tools: list[ToolName] = [ToolName.SEARCH_WEB, ToolName.FETCH_PAGE]
@@ -33,7 +136,7 @@ class BuilderAgent:
         return SpecDraft(
             name=name,
             prompt=text or "Describe a recurring briefing.",
-            schedule="0 8 * * *",
+            schedule=schedule_for(text),
             tools=unique_tools,
             autonomy_level=1,
         )

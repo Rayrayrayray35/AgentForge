@@ -34,6 +34,6 @@ Open `http://127.0.0.1:8000/docs`.
 
 ## Status
 
-Routes use in-memory stores for now; persistence, auth and real external tool adapters remain future work. The runtime workstream implements scheduling, bounded orchestration, the six-tool gateway, policy checks, approvals/delivery, and append-only audit/cost/trace records.
+The desktop launcher enables single-process SQLite checkpoints. Plain uvicorn uses volatile stores. Authentication and external adapters remain future work. See ../docs/api-contract.md. The runtime workstream implements scheduling, bounded orchestration, the six-tool gateway, policy checks, approvals/delivery, and append-only audit/cost/trace records.
 
 Run tests with `pytest -q` and lint with `ruff check app tests`.

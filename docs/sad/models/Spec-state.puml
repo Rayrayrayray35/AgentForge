@@ -1,0 +1,23 @@
+@startuml
+!include style.iuml
+title 补图   简报版本状态  /  0.2.0
+state "草稿   draft" as draft
+state "已校验   validated" as valid
+state "已发布   published" as live #DAF4DC
+state "已归档   archived" as off #F1F3F7
+[*] --> draft : 首次保存 v1
+draft --> draft : 校验失败，返回字段错误
+draft --> valid : 校验成功
+valid --> valid : 隔离试运行
+valid --> live : 发布
+live --> live : 运行或重新校验
+draft --> off : 归档
+valid --> off : 归档
+live --> off : 归档，取消待批
+off --> [*]
+legend bottom
+  此图跟踪单个版本的当前状态。
+  修订另建 vN+1 草稿，旧版保留。
+  新版发布前停止该简报的定时触发。
+endlegend
+@enduml

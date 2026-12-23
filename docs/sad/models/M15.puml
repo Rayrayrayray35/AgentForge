@@ -1,0 +1,64 @@
+@startuml
+!include style.iuml
+title M15   简报、版本与执行证据  /  本机逻辑 ER
+hide circle
+entity "简报  Spec" as S {
+ * id : UUID <<PK>>
+ --
+ current_version : int
+ current_status : enum
+}
+entity "版本  SpecVersion" as V {
+ * spec_id : UUID <<PK,FK>>
+ * version : int <<PK>>
+ --
+ name, prompt, owner_id
+ schedule, autonomy_level
+ tools[], status, created_at
+}
+entity "运行  Run" as R {
+ * id : UUID <<PK>>
+ --
+ spec_id, spec_version <<FK>>
+ trace_id : UUID <<UK>>
+ state, scheduled_at
+ cost_usd, steps, tool_calls
+}
+entity "审批  Approval" as A {
+ * id : UUID <<PK>>
+ --
+ run_id : UUID <<FK>>
+ recipient, preview, content_hash
+ status, expires_at, used_at
+}
+entity "轨迹  Trace" as T {
+ * trace_id : UUID <<PK>>
+ --
+ run_id : UUID <<FK>>
+ tool_calls[], diff, policy
+ approval, delivery, cost_entries[]
+}
+entity "审计  audit" as E #D8F5F0 {
+ * seq : INTEGER <<PK>>
+ --
+ trace_id : TEXT
+ payload : TEXT
+}
+entity "费用  ledger" as L #D8F5F0 {
+ * seq : INTEGER <<PK>>
+ --
+ trace_id : TEXT
+ payload : TEXT
+}
+S ||--|{ V : 维护
+V ||--o{ R : 锁定版本
+R ||--o| A : 生成
+R ||--o| T : 汇总
+T |o..o{ E : trace_id
+T |o..o{ L : trace_id
+legend bottom
+  蓝色对象在 checkpoint.payload 的 JSON 内，PK、FK、UK 表示逻辑约束。
+  绿色为独立 SQLite 表。虚线表示按 trace_id 查询，无物理外键。
+  工作区事件可以不属于任何运行。异常路径可能没有 Trace。
+endlegend
+@enduml

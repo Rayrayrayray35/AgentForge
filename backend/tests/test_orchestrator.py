@@ -137,7 +137,8 @@ def test_first_delivery_queues_awaiting_approval_and_leaves_trace() -> None:
     assert "tool.called" in events
     assert "policy.evaluated" in events
     assert "run.awaiting_approval" in events
-    assert "run.finished" in events
+    assert "run.paused" in events
+    assert "run.finished" not in events
 
 
 def test_no_approval_means_no_send_digest_call() -> None:
@@ -244,9 +245,7 @@ def test_delivery_exhausts_retries_and_marks_failed() -> None:
 
     components = build(handlers={ToolName.SEND_DIGEST: always_fails})
     spec = make_spec(tools=("search_web", "send_digest"), autonomy_level=2)
-    result = components.orchestrator.run(
-        spec, run_id="run-1", trace_id="trace-1", prior_clean_runs=3
-    )
+    result = components.orchestrator.run(spec, run_id="run-1", trace_id="trace-1", prior_clean_runs=3)
 
     assert result["state"] == "delivery_failed"
     assert attempts["count"] == 3
