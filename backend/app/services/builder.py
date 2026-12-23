@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 from app.models.schemas import SpecDraft, ToolName
 
 
@@ -11,7 +13,7 @@ class BuilderAgent:
     and it never invents a tool outside the closed catalogue.
     """
 
-    _KEYWORDS: list[tuple[tuple[str, ...], list[ToolName]]] = [
+    _KEYWORDS: ClassVar[list[tuple[tuple[str, ...], list[ToolName]]]] = [
         (("rss", "feed", "atom"), [ToolName.READ_FEED]),
         (("pdf", "document", "report", "file"), [ToolName.PARSE_DOCUMENT]),
     ]
