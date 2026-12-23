@@ -354,11 +354,6 @@ class Runtime:
         self.refresh_approvals()
         return self.approvals.find(approval_id)
 
-    def create_approval(
-        self, *, run_id: str = "", preview: str = "", recipient: str = "owner"
-    ) -> Approval:
-        return self.approvals.create(run_id=run_id, preview=preview, recipient=recipient)
-
 
 _runtime: Runtime | None = None
 _runtime_lock = threading.Lock()

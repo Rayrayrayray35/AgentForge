@@ -230,6 +230,10 @@ def test_scheduled_at_is_truncated_and_invalid_rejected(runtime: Runtime) -> Non
 
 def test_l2_owner_only_spec_auto_delivers_through_api(runtime: Runtime) -> None:
     spec = publish_spec(autonomy_level=2)
+    for _ in range(3):
+        gated = client.post("/api/runs", json={"spec_id": spec["id"]}).json()
+        assert gated["state"] == "awaiting_approval"
+        assert client.post(f"/api/approvals/{gated['approval_id']}/approve").status_code == 200
     response = client.post("/api/runs", json={"spec_id": spec["id"]})
     assert response.status_code == 200
     run = response.json()
@@ -245,6 +249,20 @@ def test_l2_owner_only_spec_auto_delivers_through_api(runtime: Runtime) -> None:
     assert trace["delivery"]["status"] == "sent"
     calls = runtime.gateway.calls_for(run["trace_id"])
     assert [call["tool"] for call in calls].count("send_digest") == 1
+
+
+def test_internal_spec_id_is_not_treated_as_pii(
+    runtime: Runtime, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from app.api.routes import specs
+
+    identifier = "39411317-80e6-4b0b-b2fd-38f4fe7e4efb"
+    monkeypatch.setattr(specs, "uuid4", lambda: identifier)
+    spec = publish_spec()
+    run = client.post("/api/runs", json={"spec_id": spec["id"]}).json()
+    trace = client.get(f"/api/runs/{run['id']}/trace").json()
+    assert trace["policy"]["pii_detected"] is False
+    assert identifier not in trace["digest_preview"]
 
 
 def test_expired_approval_marks_run_expired_and_blocks_approve() -> None:

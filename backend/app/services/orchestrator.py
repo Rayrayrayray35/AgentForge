@@ -391,7 +391,7 @@ class RunOrchestrator:
                 "## Cost",
                 f"Estimated tool cost: ${cost_usd:.4f}",
                 "",
-                f"Spec: {spec_id} v{spec_version}",
+                f"Spec version: v{spec_version}",
             ]
         )
         return "\n".join(lines).strip() + "\n"
@@ -465,7 +465,7 @@ class RunOrchestrator:
         allowed_domains: list[str] | None = None,
         blocked_domains: list[str] | None = None,
         source_domains: list[str] | None = None,
-        prior_clean_runs: int | None = None,
+        prior_clean_runs: int | None = 0,
         degraded: bool = False,
         max_cost_usd: float | None = None,
         budget: RunBudget | None = None,

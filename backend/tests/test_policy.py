@@ -24,6 +24,7 @@ def test_l2_owner_only_auto_delivery() -> None:
         recipient="owner",
         owner_only=True,
         content="clean digest",
+        prior_clean_runs=3,
     )
     assert decision.allowed is True
     assert decision.requires_approval is False
