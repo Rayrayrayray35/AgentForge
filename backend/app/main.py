@@ -1,13 +1,15 @@
 import asyncio
 import logging
 from contextlib import asynccontextmanager
+from datetime import timedelta
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool
 
-from app.api.routes import approvals, health, model, runs, specs
+from app.api.routes import approvals, auth, health, model, runs, specs, system
 from app.services.budget import monthly
+from app.services.auth import auth_required, dev_user, has_permission, permission_for, user_for_token
 from app.services.clock import utcnow
 from app.services.runtime import get_runtime
 from app.services.storage import Store
@@ -18,6 +20,8 @@ log = logging.getLogger("uvicorn.error")
 def tick(store):
     rt = get_runtime()
     before = rt.audit.count()
+    rt.last_tick = utcnow()
+    rt.scheduler_error = None
     rt.refresh_approvals()
     slot = utcnow().replace(second=0, microsecond=0)
     if rt.schedule_enabled and getattr(rt, "last_slot", None) != slot:
@@ -33,11 +37,18 @@ async def schedule(app, stopping):
             try:
                 await asyncio.to_thread(tick, app.state.store)
                 app.state.scheduler_error = False
-            except Exception:
+                if app.state.store and (
+                    app.state.last_auto_backup is None
+                    or utcnow() - app.state.last_auto_backup >= timedelta(hours=24)
+                ):
+                    await asyncio.to_thread(app.state.store.backup, "auto")
+                    app.state.last_auto_backup = utcnow()
+            except Exception as exc:
                 log.exception("Local scheduler failed")
                 app.state.scheduler_error = True
                 if app.state.store:
                     app.state.store.restore()
+                get_runtime().scheduler_error = str(exc)
         try:
             await asyncio.wait_for(stopping.wait(), timeout=10)
         except TimeoutError:
@@ -52,6 +63,8 @@ async def lifespan(app):
     app.state.store = store
     if store:
         store.restore()
+        store.backup("auto")
+    app.state.last_auto_backup = utcnow()
     stopping = asyncio.Event()
     task = asyncio.create_task(schedule(app, stopping))
     try:
@@ -67,12 +80,29 @@ async def lifespan(app):
 app = FastAPI(title="AgentForge API", version="0.2.0", lifespan=lifespan)
 app.state.store = None
 app.state.scheduler_error = False
+app.state.last_auto_backup = None
 app.state.lock = asyncio.Lock()
 
 
 @app.middleware("http")
 async def serialize_workspace(request: Request, call_next):
-    if not request.url.path.startswith("/api/"):
+    path = request.url.path
+    if path.startswith("/api/"):
+        if path not in {"/api/auth/login", "/api/auth/users"}:
+            token = request.headers.get("X-Auth-Token")
+            user = user_for_token(token) if token else None
+            if user is None:
+                if auth_required() or token:
+                    return JSONResponse({"detail": "请先登录或重新登录"}, status_code=401)
+                user = dev_user()
+            request.state.user = user
+            permission = permission_for(request.method, path)
+            if not has_permission(user, permission):
+                return JSONResponse(
+                    {"detail": f"当前角色（{user.get('role_label', user.get('role'))}）无权执行此操作"},
+                    status_code=403,
+                )
+    if not path.startswith("/api/"):
         return await call_next(request)
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.headers.get("sec-fetch-site") == "cross-site":
         return JSONResponse({"detail": "Cross-site changes are disabled"}, status_code=403)
@@ -117,7 +147,9 @@ def change_schedule(setting: ScheduleSetting):
 
 
 app.include_router(health.router)
+app.include_router(auth.router, prefix="/api")
 app.include_router(specs.router, prefix="/api")
 app.include_router(runs.router, prefix="/api")
 app.include_router(approvals.router, prefix="/api")
 app.include_router(model.router, prefix="/api")
+app.include_router(system.router, prefix="/api")

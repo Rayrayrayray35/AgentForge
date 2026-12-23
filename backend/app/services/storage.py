@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from datetime import UTC, datetime
 from pathlib import Path
 
 from fastapi.encoders import jsonable_encoder
@@ -15,6 +16,8 @@ from app.services.scheduler import QueueMessage
 class Store:
     def __init__(self, path: Path):
         path.parent.mkdir(parents=True, exist_ok=True)
+        self.path = Path(path)
+        self.backup_dir = self.path.parent / "backups"
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.db.executescript("""
             CREATE TABLE IF NOT EXISTS checkpoint (
@@ -39,6 +42,8 @@ class Store:
             "seen": list(rt.queue._seen),
             "pending": [m.to_json() for m in rt.queue._messages],
             "scheduled": rt.schedule_enabled,
+            "last_tick": rt.last_tick.isoformat() if rt.last_tick else None,
+            "scheduler_error": rt.scheduler_error,
             "model_config": rt.model_config,
         }
         events = rt.audit._events
@@ -87,6 +92,9 @@ class Store:
                 QueueMessage.from_dict(json.loads(m)) for m in data["pending"]
             )
             rt.schedule_enabled = data["scheduled"]
+            if data.get("last_tick"):
+                rt.last_tick = datetime.fromisoformat(data["last_tick"])
+            rt.scheduler_error = data.get("scheduler_error")
             rt.model_config.update(data.get("model_config") or {})
             for tid, trace in data["traces"].items():
                 for call in trace["tool_calls"]:
@@ -102,4 +110,49 @@ class Store:
         self.audit_count = len(rt.audit._events)
         self.cost_count = len(rt.cost_ledger._entries)
         set_runtime(rt)
+        rt.recover_interrupted()
         return rt
+
+    def backup(self, label: str = "manual") -> dict:
+        self.backup_dir.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        target = self.backup_dir / f"agentforge-{label}-{stamp}.sqlite3"
+        dest = sqlite3.connect(target)
+        try:
+            self.db.backup(dest)
+        finally:
+            dest.close()
+        return {
+            "name": target.name,
+            "size_bytes": target.stat().st_size,
+            "created_at": datetime.now(UTC).isoformat(),
+            "label": label,
+        }
+
+    def list_backups(self) -> list[dict]:
+        if not self.backup_dir.exists():
+            return []
+        items = []
+        for path in sorted(self.backup_dir.glob("agentforge-*.sqlite3"), reverse=True):
+            stat = path.stat()
+            items.append(
+                {
+                    "name": path.name,
+                    "size_bytes": stat.st_size,
+                    "created_at": datetime.fromtimestamp(stat.st_mtime, UTC).isoformat(),
+                    "label": "auto" if "-auto-" in path.name else "manual",
+                }
+            )
+        return items
+
+    def restore_backup(self, name: str):
+        candidate = Path(name).name
+        path = self.backup_dir / candidate
+        if not candidate.endswith(".sqlite3") or not path.exists():
+            raise ValueError("备份文件不存在")
+        source = sqlite3.connect(path)
+        try:
+            source.backup(self.db)
+        finally:
+            source.close()
+        return self.restore()

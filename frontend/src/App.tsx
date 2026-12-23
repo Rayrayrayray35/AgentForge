@@ -4,6 +4,8 @@ import {
   Activity,
   Inbox,
   Cpu,
+  Server,
+  LogOut,
   RefreshCw,
   LoaderCircle,
   AlertTriangle,
@@ -11,24 +13,30 @@ import {
 } from "lucide-react";
 import {
   api,
+  clearToken,
+  getToken,
   type Workspace,
   explain,
   type Approval,
   type Run,
   type Spec,
+  type User,
 } from "./api/client";
 import { useClock, type Act } from "./shared";
 import Studio from "./Studio";
 import Records from "./Records";
 import ModelConfig from "./ModelConfig";
+import SystemCenter from "./SystemCenter";
+import Login from "./Login";
 
 const tabs = [
   ["简报工作室", PanelsTopLeft],
   ["运行记录", Activity],
   ["审批队列", Inbox],
   ["模型设置", Cpu],
+  ["系统中心", Server],
 ] as const;
-export default function App() {
+function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [tab, setTab] = useState(0),
     [focus, setFocus] = useState("");
   const [specs, setSpecs] = useState<Spec[]>([]),
@@ -121,6 +129,18 @@ export default function App() {
           <div className="row connection">
             <span className={"dot " + (online ? "on" : "")} />
             {online ? "本地演示" : busy ? "连接中" : "已断开"}
+            <span className="user-chip" title={user.username}>
+              {user.name} · {user.role_label}
+            </span>
+            <button
+              className="icon"
+              aria-label="退出登录"
+              title="退出登录"
+              onClick={onLogout}
+              disabled={!!busy}
+            >
+              <LogOut />
+            </button>
             <button
               className="icon"
               aria-label="刷新数据"
@@ -197,7 +217,7 @@ export default function App() {
           <div hidden={tab !== 0}>
             <Studio {...{ specs, act, refresh, go }} />
           </div>
-          {tab !== 0 && tab !== 3 && (
+          {tab !== 0 && tab !== 3 && tab !== 4 && (
             <Records
               key={tab + focus}
               {...{
@@ -216,6 +236,7 @@ export default function App() {
             />
           )}
           {tab === 3 && <ModelConfig act={act} />}
+          {tab === 4 && <SystemCenter act={act} user={user} />}
         </fieldset>
         <footer>
           使用模拟数据源和模拟投递。
@@ -224,5 +245,44 @@ export default function App() {
         </footer>
       </main>
     </>
+  );
+}
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  useEffect(() => {
+    if (!getToken()) {
+      setChecking(false);
+      return;
+    }
+    api
+      .me()
+      .then((result) => setUser(result.user))
+      .catch(() => clearToken())
+      .finally(() => setChecking(false));
+  }, []);
+
+  if (checking) {
+    return (
+      <main className="login-page">
+        <section className="card login-card">
+          <p>正在检查登录状态…</p>
+        </section>
+      </main>
+    );
+  }
+  if (!user) return <Login onLogin={setUser} />;
+
+  return (
+    <Workspace
+      user={user}
+      onLogout={() => {
+        void api.logout().catch(() => undefined);
+        clearToken();
+        setUser(null);
+      }}
+    />
   );
 }

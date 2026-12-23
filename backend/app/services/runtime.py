@@ -78,6 +78,8 @@ class Runtime:
         self.blocked_domains = list(blocked_domains) if blocked_domains is not None else None
         self.spec_resolver = spec_resolver or _default_spec_resolver
         self.schedule_enabled = False
+        self.last_tick: datetime | None = None
+        self.scheduler_error: str | None = None
         self.model_config = default_model_config()
         self.runs: dict[str, Run] = {}
         self._last_delivery: DeliveryResult | None = None
@@ -405,6 +407,34 @@ class Runtime:
             api_key_set=bool(self.model_config.get("api_key")),
         )
         return self.get_model_config()
+
+    def recover_interrupted(self) -> None:
+        """Mark runs interrupted by a process restart so the user can retry them."""
+
+        for run in self.runs.values():
+            if run.state != RunState.RUNNING:
+                continue
+            run.state = RunState.FAILED
+            run.error = "interrupted by restart"
+            run.finished_at = ensure_utc(self._now())
+            trace = self.trace_store.get(run.trace_id)
+            if trace is not None:
+                trace.update(
+                    {
+                        "state": RunState.FAILED.value,
+                        "error": run.error,
+                        "finished_at": run.finished_at.isoformat(),
+                    }
+                )
+                self.trace_store.save(run.trace_id, trace)
+            self.audit.emit(
+                run.trace_id,
+                "run.interrupted",
+                run_id=run.id,
+                spec_id=run.spec_id,
+                spec_version=run.spec_version,
+                error=run.error,
+            )
 
 
 

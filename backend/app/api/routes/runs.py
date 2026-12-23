@@ -2,10 +2,11 @@ from __future__ import annotations
 
 from datetime import datetime
 from typing import Any
+from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
-from app.models.schemas import Run
+from app.models.schemas import Run, RunState
 from app.services.clock import ensure_utc
 from app.services.runtime import (
     DuplicateRunError,
@@ -88,3 +89,41 @@ def get_run_trace(run_id: str) -> dict[str, Any]:
     if trace is None:
         raise HTTPException(status_code=404, detail="trace not found")
     return trace
+
+
+@router.post("/{run_id}/retry", response_model=Run)
+def retry_run(run_id: str) -> Run:
+    runtime = get_runtime()
+    original = runtime.get_run(run_id)
+    if original is None:
+        raise HTTPException(status_code=404, detail="run not found")
+    retryable = {
+        RunState.FAILED,
+        RunState.DELIVERY_FAILED,
+        RunState.BUDGET_STOPPED,
+        RunState.EXPIRED,
+    }
+    if original.state not in retryable:
+        raise HTTPException(status_code=409, detail="该运行状态不允许重试")
+    try:
+        retried = runtime.create_run(
+            original.spec_id,
+            original.spec_version,
+            process=True,
+            idempotency_key=f"retry:{run_id}:{uuid4()}",
+        )
+    except SpecNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="spec not found") from exc
+    except SpecNotPublishedError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except DuplicateRunError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    runtime.audit.emit(
+        retried.trace_id,
+        "run.retried",
+        run_id=retried.id,
+        from_run_id=run_id,
+        spec_id=retried.spec_id,
+        spec_version=retried.spec_version,
+    )
+    return retried

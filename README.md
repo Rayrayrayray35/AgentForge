@@ -4,7 +4,7 @@
 
 SAD（System Analysis and Design）课程项目。用户用自然语言描述一个周期性的信息简报需求，AgentForge 生成一份可检查、可验证、可版本化的 Agent Specification，并在**封闭的六工具目录**与**人工审批门**下运行。
 
-> **本机原型 0.2.0** 已集成运行分支与前端，提供 SQLite 存储、可开关定时、隔离试跑、审批与预算控制；模型设置页可保存 DeepSeek / 通义千问的模型、版本与 API 配置，并展示六工具与模型 API 的兼容性声明。外部来源和投递为模拟。[启动与复测](docs/ui/README.md) · [接口](docs/api-contract.md) · [逐项验收](docs/SAD-review.md)。下方分工与目标架构保留课程基线。
+> **本机原型 0.2.0** 已集成运行分支与前端，提供 SQLite 存储、可开关定时、隔离试跑、审批与预算控制；模型设置页可保存 DeepSeek / 通义千问的模型、版本与 API 配置，并展示六工具与模型 API 的兼容性声明。系统中心提供本地角色登录、健康监控、通知、异常重试与备份恢复。外部来源和投递为模拟。[启动与复测](docs/ui/README.md) · [接口](docs/api-contract.md) · [逐项验收](docs/SAD-review.md)。下方分工与目标架构保留课程基线。
 
 ## Team
 

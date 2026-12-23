@@ -126,10 +126,11 @@ async function request<T>(path: string, body?: object, method?: "GET" | "POST" |
   const response = await fetch("/api/" + path, {
     method: verb,
     signal: AbortSignal.timeout(path === "runs" && body ? 190000 : 30000),
-    ...(body && {
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(body),
-    }),
+    headers: {
+      ...(body ? { "Content-Type": "application/json" } : {}),
+      ...authHeaders(),
+    },
+    ...(body && { body: JSON.stringify(body) }),
   });
   const data = await response.json().catch(() => null);
   if (!response.ok) {
@@ -150,6 +151,21 @@ export function explain(error: unknown) {
   if (error instanceof TypeError) return "连接失败，请检查本地服务并刷新。";
   return error instanceof Error ? error.message : "操作失败，请刷新重试。";
 }
+
+export async function downloadExport() {
+  const response = await fetch("/api/system/export", { headers: authHeaders() });
+  if (!response.ok) {
+    const data = await response.json().catch(() => null);
+    throw new ApiError(response.status, data?.detail ? [String(data.detail)] : []);
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = "agentforge-export.json";
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
 export interface Workspace {
   persistent: boolean;
   scheduled: boolean;
@@ -163,7 +179,85 @@ export interface Workspace {
     warning: boolean;
   };
 }
+export interface User {
+  username: string;
+  name: string;
+  role: string;
+  role_label: string;
+  permissions: string[];
+  dev?: boolean;
+}
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+export interface NotificationItem {
+  id: string;
+  type: string;
+  level: "info" | "warning" | "error";
+  title: string;
+  message: string;
+  run_id?: string;
+  approval_id?: string;
+  category?: string;
+  created_at: string;
+}
+export interface BackupInfo {
+  name: string;
+  size_bytes: number;
+  created_at: string;
+  label: string;
+}
+export interface SystemOverview {
+  generated_at: string;
+  database: { status: string; path: string; size_bytes: number; error?: string };
+  scheduler: {
+    enabled: boolean;
+    last_tick: string | null;
+    error: string | null;
+    missed: boolean;
+  };
+  runs: {
+    total: number;
+    delivered: number;
+    failed: number;
+    awaiting_approval: number;
+    by_state: Record<string, number>;
+    success_rate: number | null;
+  };
+  budget: Workspace["budget"];
+  recent_errors: {
+    run_id: string;
+    spec_id: string;
+    spec_version: number;
+    state: string;
+    error: string;
+    category: string;
+    finished_at: string | null;
+    retryable: boolean;
+  }[];
+  notifications: NotificationItem[];
+  backups: BackupInfo[];
+}
+const TOKEN_KEY = "agentforge_token";
+export function getToken() {
+  return localStorage.getItem(TOKEN_KEY) || "";
+}
+export function setToken(token: string) {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+export function clearToken() {
+  localStorage.removeItem(TOKEN_KEY);
+}
+function authHeaders(): Record<string, string> {
+  const token = getToken();
+  return token ? { "X-Auth-Token": token } : {};
+}
 export const api = {
+  login: (username: string, password: string) =>
+    request<AuthResponse>("auth/login", { username, password }),
+  me: () => request<{ user: User }>("auth/me"),
+  logout: () => request<{ status: string }>("auth/logout", {}),
   workspace: () => request<Workspace>("workspace"),
   schedule: (enabled: boolean) =>
     request<Workspace>("workspace/schedule", { enabled }),
@@ -210,4 +304,10 @@ export const api = {
     base_url: string;
     api_key?: string;
   }) => request<ModelConfig>("model", payload, "PUT"),
+  systemOverview: () => request<SystemOverview>("system/overview"),
+  backups: () => request<BackupInfo[]>("system/backups"),
+  createBackup: () => request<BackupInfo>("system/backups", {}),
+  restoreBackup: (name: string) =>
+    request<{ status: string }>("system/restore", { name }),
+  retryRun: (id: string) => request<Run>("runs/" + id + "/retry", {}),
 };
