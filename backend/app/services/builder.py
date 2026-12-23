@@ -68,13 +68,20 @@ class DraftProvider(Protocol):
 
 
 def schedule_for(text: str) -> str:
-    """Extract a conservative subset of weekly/daily schedules in UTC."""
+    """Extract a conservative subset of monthly/weekly/daily schedules in UTC."""
     days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
+    monthly = re.search(r"每月\s*(\d{1,2})\s*[日号]", text)
     weekly = re.search(r"(?:每周|星期|周)([一二三四五六日天])", text)
     day = next((str(i + 1) for i, d in enumerate(days) if d in text.lower()), "*")
-    if weekly:
+    is_monthly = monthly is not None
+    if monthly:
+        day_number = int(monthly[1])
+        if not 1 <= day_number <= 31:
+            raise ValueError("请检查日期，每月日期范围为 1–31")
+        day = str(day_number)
+    elif weekly:
         day = str("一二三四五六日天".index(weekly[1]) % 7 + 1) if weekly[1] != "天" else "7"
-    if "工作日" in text or "weekday" in text.lower():
+    if not is_monthly and ("工作日" in text or "weekday" in text.lower()):
         day = "1-5"
     clock = re.search(
         r"(?<![0-9])([0-9]{1,2})(?:[:：]([0-9]{2})|点(?:([0-9]{1,2})分)?|\s*(?:am|pm))",
@@ -93,8 +100,16 @@ def schedule_for(text: str) -> str:
         raise ValueError("请检查时间，小时范围为 0–23，分钟范围为 0–59")
     if "北京时间" in text:
         if hour < 8:
-            day = "0-4" if day == "1-5" else str(int(day) - 1) if day.isdigit() else day
+            if is_monthly:
+                if day.isdigit():
+                    if int(day) == 1:
+                        raise ValueError("每月1日北京时间凌晨会跨月，请改用 08:00 或之后")
+                    day = str(int(day) - 1)
+            else:
+                day = "0-4" if day == "1-5" else str(int(day) - 1) if day.isdigit() else day
         hour = (hour - 8) % 24
+    if is_monthly:
+        return f"{minute} {hour} {day} * *"
     return f"{minute} {hour} * * {day}"
 
 

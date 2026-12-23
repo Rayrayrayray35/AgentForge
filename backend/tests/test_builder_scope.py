@@ -2,6 +2,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import app
+from app.services.builder import schedule_for
 
 client = TestClient(app)
 
@@ -65,3 +66,10 @@ def test_out_of_scope_prompts_are_refused(prompt: str) -> None:
     response = client.post("/api/specs/draft", json={"prompt": prompt})
     assert response.status_code == 422
     assert "只支持周期性信息简报类任务" in response.json()["detail"]
+
+
+def test_monthly_schedule_is_parsed() -> None:
+    assert schedule_for("每月15日早上8点汇总行业报告") == "0 8 15 * *"
+    assert schedule_for("每月1日 08:30 北京时间汇总报告") == "30 0 1 * *"
+    with pytest.raises(ValueError):
+        schedule_for("每月32日早上8点汇总报告")

@@ -25,7 +25,7 @@
 
 ## 验证证据
 
-- Python 3.12，pytest 连续三次运行均为 143 项通过，Ruff 检查通过。测试框架报告一条 Starlette 对 httpx 的弃用警告。已移除投递正文里的内部简报 ID，防止其被误判为电话号码，并增加固定 ID 回归测试；新增 `backend/tests/test_builder_scope.py` 覆盖 8 条简报请求与 33 条超范围请求的拒绝；新增 `backend/tests/test_model_config.py` 覆盖 DeepSeek/Qwen 配置、API Key 脱敏/持久化与六工具兼容性矩阵；新增 `backend/tests/test_operations.py` 覆盖健康概览/通知、备份与恢复、JSON 导出、失败重试、中断恢复与角色登录/权限。新增 backend/tests/test_desktop.py 覆盖重启后单次批准、账本、归档、冲突、调度、月预算、审批绑定及输入限制。原 L2 首次自动投递用例已按 SDD 改为前三次人工审批后验证自动投递。
+- Python 3.12，pytest 连续三次运行均为 144 项通过，Ruff 检查通过。测试框架报告一条 Starlette 对 httpx 的弃用警告。已移除投递正文里的内部简报 ID，防止其被误判为电话号码，并增加固定 ID 回归测试；新增 `backend/tests/test_builder_scope.py` 覆盖 8 条简报请求与 33 条超范围请求的拒绝以及每月日期/Cron 解析；新增 `backend/tests/test_model_config.py` 覆盖 DeepSeek/Qwen 配置、API Key 脱敏/持久化与六工具兼容性矩阵；新增 `backend/tests/test_operations.py` 覆盖健康概览/通知、备份与恢复、JSON 导出、失败重试、中断恢复与角色登录/权限。新增 backend/tests/test_desktop.py 覆盖重启后单次批准、账本、归档、冲突、调度、月预算、审批绑定及输入限制。原 L2 首次自动投递用例已按 SDD 改为前三次人工审批后验证自动投递。
 - TypeScript 与 Vite 构建通过。Chrome 对打包 EXE 执行 frontend/smoke.mjs，覆盖隔离试运行、发布、批准、拒绝、版本、归档、390 像素布局。过期、收件人不一致及 503 使用拦截响应模拟。
 - 独立测试库实测启用每分钟调度后生成待批运行，暂停、退出并重启 EXE 后保留原记录。批准后模拟投递，0.0200 美元搜索费与 0.0050 美元投递费合计 0.0250 美元，账本与运行总额一致。
 - 正式实例已核验 /health、/openapi.json 及 /api/workspace，版本 0.2.0，持久化开启，测试数据隔离。
