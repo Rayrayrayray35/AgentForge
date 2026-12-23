@@ -4,7 +4,7 @@
 
 | 路径和方法 | 输入、输出与约束 |
 |---|---|
-| POST /specs/draft | prompt 为 1 到 500 字符。返回名称、需求、UTC Cron、工具、L0 至 L2 及所有者。支持部分中英文星期和数字时间，默认每天 08:00 UTC。 |
+| POST /specs/draft | prompt 为 1 到 500 字符。返回名称、需求、UTC Cron、工具、L0 至 L2 及所有者。支持部分中英文星期和数字时间，默认每天 08:00 UTC。超出周期性信息简报范围的请求返回 422。 |
 | POST /specs，GET /specs，GET /specs/{id} | 新建、列表与当前版本。估价 estimated_cost_usd 按声明工具各调用一次计算。 |
 | POST /specs/{id}/revisions，GET /specs/{id}/versions | 保存为下一版本草稿、读取历史。修订草稿会替代当前版本，重新发布后才恢复该简报定时。 |
 | POST /specs/{id}/validate | 返回 valid、errors、field_errors 和 estimated_cost_usd。已发布版本重新校验不会降级为草稿。 |

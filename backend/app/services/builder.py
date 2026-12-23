@@ -6,6 +6,63 @@ from typing import ClassVar, Protocol
 from app.models.schemas import SpecDraft, ToolName
 
 
+OUT_OF_SCOPE_MESSAGE = (
+    "AgentForge 只支持周期性信息简报类任务，例如汇总新闻、RSS、报告或文档更新并生成简报；"
+    "代码、创作、翻译、交易、出行预订或闲聊类请求不在支持范围内。"
+)
+
+
+class OutOfScopeError(ValueError):
+    """The request is outside the recurring-briefing product boundary."""
+
+
+# Hard out-of-family intents. These are intentionally narrow: a briefing can
+# contain words such as "写" or "生成" when it asks for a digest or summary, so
+# the object of the action matters more than the verb.
+_HARD_OUT_OF_SCOPE: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"(?:写|做|实现|开发|编写|制作|设计|搭建|修复|调试|debug|部署)"
+        r".{0,20}(?:代码|程序|脚本|函数|算法|网站|网页|页面|应用|app|游戏|小程序|数据库|"
+        r"sql|api|接口|爬虫|系统|插件|简历|作文|论文|文案|诗|小说|故事|邮件|计划书|ppt|海报)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"(?:翻译|润色|改写|校对|解释|解答|解)"
+        r".{0,12}(?:这|一下|这段|这篇|句子|文字|文章|论文|问题|方程|数学|英文|中文)"
+    ),
+    re.compile(
+        r"(?:订|预订|购买|买|转账|付款|支付|预约|取消)"
+        r".{0,12}(?:机票|火车票|酒店|餐厅|会议室|订单|航班|车票|房)"
+    ),
+    re.compile(r"(?:发给|发到|发送到|发邮件给|给.{1,12}发邮件|给.{1,12}转账|给.{1,12}打电话|发微信)"),
+    re.compile(r"(?:画|绘制|生成|制作).{0,8}(?:图片|图像|插画|海报|头像|logo|音乐|歌曲|音频|视频)"),
+    re.compile(r"(?:每天|每日|每周|每月).{0,8}(?:提醒我|叫我|给我讲个故事|讲一个故事)"),
+    re.compile(r"(?:推荐|讲个笑话|讲一个笑话|聊聊天|陪我聊|你好|你是谁|你叫什么|你能做什么)"),
+    re.compile(r"(?:天气怎么样|查天气|明天天气|今天天气)"),
+    re.compile(r"(?:算一下|计算一下|解方程|解这个|微积分|几何题|作业题)"),
+    re.compile(r"(?:删除|清空|格式化|关机|重启).{0,8}(?:文件|数据库|电脑|系统)"),
+)
+
+# Positive evidence that this is an information briefing request. Out-of-family
+# prompts are refused instead of being turned into a fake draft by the fallback.
+_SCOPE_SIGNAL = re.compile(
+    r"(?:简报|摘要|汇总|日报|周报|月报|简讯|快报|情报|资讯|新闻|动态|更新|变化|趋势|对比|"
+    r"快照|订阅|rss|feed|atom|博客|公告|发布|报告|文档|pdf|网页|文章|来源|引用|出处|监测|追踪|"
+    r"跟踪|监控|整理|提炼|提取|总结|digest|brief|roundup|summary|newsletter|monitor|track|"
+    r"recap|update|changes|snapshot|sources?|citations?|report|article|blog|announcement|release)",
+    re.IGNORECASE,
+)
+
+
+def _is_in_scope(prompt: str) -> bool:
+    text = prompt.strip()
+    if not text:
+        return False
+    if any(pattern.search(text) for pattern in _HARD_OUT_OF_SCOPE):
+        return False
+    return bool(_SCOPE_SIGNAL.search(text))
+
+
 class DraftProvider(Protocol):
     def draft(self, prompt: str) -> SpecDraft: ...
 
@@ -59,6 +116,8 @@ class BuilderAgent:
 
     def draft(self, prompt: str) -> SpecDraft:
         text = prompt.strip()
+        if not _is_in_scope(text):
+            raise OutOfScopeError(OUT_OF_SCOPE_MESSAGE)
         if self.provider:
             try:
                 return SpecDraft.model_validate(self.provider.draft(text))
