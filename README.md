@@ -6,6 +6,10 @@ SAD（System Analysis and Design）课程项目。用户用自然语言描述一
 
 > **本机原型 0.2.0** 已集成运行分支与前端，提供 SQLite 存储、可开关定时、隔离试跑、审批与预算控制。外部来源和投递为模拟。[启动与复测](docs/ui/README.md) · [接口](docs/api-contract.md) · [逐项验收](docs/SAD-review.md)。下方分工与目标架构保留课程基线。
 
+## SAD 课程验收材料
+
+[验收索引](docs/sad/README.md) · [需求追踪矩阵](docs/sad/RTM.md) · [模型图册](docs/sad/models/README.md) · [测试报告](docs/sad/TEST.md) · [用户验收](docs/sad/uat/README.md)
+
 ## Team
 
 | 成员 | 学号 | 主要职责 |

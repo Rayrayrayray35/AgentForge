@@ -1,0 +1,30 @@
+@startuml
+!include style.iuml
+title M09b   多实例部署  /  SDD 目标，尚未上线
+node "客户端" {
+ artifact "浏览器" as browser
+}
+cloud "静态资源 CDN" as cdn
+node "应用区" {
+ node "API × 2" as api
+ node "Scheduler × 1\n领导锁" as sch
+ node "Worker × 1–3\n每实例一次运行" as worker #D8F5F0
+}
+database "PostgreSQL\n账户 · 版本 · 审计 · 费用" as sql
+queue "Redis\n队列与幂等键" as redis
+database "S3 兼容存储\n快照 · Trace · 文件" as blob
+node "出站代理\nHTTPS 与域名限制" as proxy #FFE6C7
+cloud "获准数据源、模型与邮件服务" as ext
+browser --> cdn : 静态页面
+browser --> api : HTTPS
+api --> sql
+api --> redis : 手动入队
+sch --> redis : 定时入队
+sch --> sql : 已发布版本
+redis --> worker : 消费
+worker --> sql : 记录结果
+worker --> blob
+api --> blob
+worker --> proxy : 受限工具调用
+proxy --> ext
+@enduml

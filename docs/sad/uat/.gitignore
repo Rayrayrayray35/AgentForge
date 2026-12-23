@@ -1,0 +1,4 @@
+*.csv
+!sessions.csv
+!observations.csv
+__pycache__/

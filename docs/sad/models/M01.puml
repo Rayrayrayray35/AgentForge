@@ -1,0 +1,44 @@
+@startuml
+!include style.iuml
+title M01   角色与用例  /  SDD 目标范围
+left to right direction
+actor "访客\nVisitor" as guest
+actor "成员\nMember" as member
+actor "管理员\nAdministrator" as admin
+actor "调度器" as clock
+actor "构建器" as builder
+rectangle "AgentForge 业务边界" {
+ usecase "UC-01  登录与注册" as u1 #FFE6C7
+ usecase "UC-02  描述需求" as u2
+ usecase "UC-03  澄清缺失信息" as u3 #FFE6C7
+ usecase "UC-04  生成简报配置" as u4
+ usecase "UC-05  校验与估价" as u5
+ usecase "UC-06  编辑版本" as u6
+ usecase "UC-07  试跑与发布" as u7
+ usecase "UC-08  执行简报" as u8 #D8F5F0
+ usecase "UC-09  决定是否投递" as u9
+ usecase "UC-10  查看运行证据" as u10
+ usecase "UC-11  查看费用" as u11
+ usecase "UC-12  停止或删除" as u12
+ usecase "UC-13  管理目录与配额" as u13 #FFE6C7
+}
+member -up-|> guest
+guest -- u1
+member -- u2
+member -- u6
+member -- u7
+member -- u9
+member -- u10
+member -- u11
+member -- u12
+admin -- u13
+u8 -- clock
+u4 -- builder
+u2 .down.> u4 : <<include>>
+u4 .down.> u5 : <<include>>
+u3 ..> u2 : <<extend>>\n[缺少信息]
+legend bottom
+  橙色用例尚未提供。成员继承访客入口，管理员为独立角色。
+  图示为目标交互。当前保存与校验可分步操作，UC-12 仅提供归档。
+endlegend
+@enduml

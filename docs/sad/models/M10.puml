@@ -1,0 +1,64 @@
+@startuml
+!include style.iuml
+title M10   领域类与职责  /  本机核心对象
+class SpecDraft {
+ name, prompt, schedule
+ tools, owner_id, autonomy_level
+}
+class AgentSpec {
+ id, version, status, created_at
+ estimated_cost_usd
+}
+class SpecValidator {
+ validate(draft) : ValidationResult
+}
+class Runtime #D8F5F0 {
+ create_run()
+ tick()
+ approve_and_deliver()
+ reject_approval()
+ cancel_pending()
+}
+class Run {
+ id, state, trace_id
+ spec_id, spec_version
+ tool_calls, steps, cost_usd
+}
+class Approval #FFE6C7 {
+ id, run_id, status
+ preview, content_hash
+ expires_at, used_at
+}
+class PolicyEngine #FFE6C7 {
+ check() : PolicyDecision
+}
+class RunOrchestrator #D8F5F0 {
+ run()
+}
+class ToolGateway {
+ call()
+}
+class DeliveryService {
+ deliver()
+}
+class ApprovalService {
+ create()
+ approve()
+ consume()
+}
+AgentSpec --|> SpecDraft
+SpecValidator ..> SpecDraft : 校验
+Run "0..*" --> "1" AgentSpec : 锁定
+Runtime --> Run : 管理
+Runtime --> RunOrchestrator : 经 Worker 调用
+Run --> "0..1" Approval : 关联
+RunOrchestrator --> ToolGateway : 调用信息工具
+RunOrchestrator --> PolicyEngine : 首次检查
+RunOrchestrator --> ApprovalService : 创建审批
+Runtime --> DeliveryService : 人工批准后
+RunOrchestrator --> DeliveryService : L2 自动批准后
+DeliveryService --> PolicyEngine : 复查
+DeliveryService --> ToolGateway : 模拟投递
+DeliveryService --> ApprovalService : 核销
+ApprovalService --> Approval : 管理
+@enduml

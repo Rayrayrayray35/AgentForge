@@ -1,0 +1,36 @@
+@startuml
+!include style.iuml
+title M13   单次审批与投递  /  UC-09
+autonumber
+actor "成员" as U
+participant "审批队列" as UI
+participant "Runtime" as R #D8F5F0
+participant "Approval / Policy" as P #FFE6C7
+participant "模拟投递" as G
+database "Trace / 账本" as D
+UI -> R : GET /approvals 与 /runs/{id}/trace
+R --> UI : 锁定版本、收件人、指纹、预览、差异、原因
+U -> UI : 核对并确认决定
+UI -> R : POST /approvals/{id}/approve 或 reject
+R -> P : 核验运行状态、版本、有效期和内容绑定
+alt 已用、过期或上下文不匹配
+ R --> UI : 409，刷新状态，不投递
+else 用户拒绝
+ P -> D : rejected，释放费用预留
+else 用户批准
+ R -> P : 标为 approved，再次检查投递策略
+ alt 不允许
+ P --> R : denied
+ R -> D : failed
+ else 允许且内容一致
+ P -> P : 标记已使用
+ loop 最多三次模拟投递尝试，成功即结束
+ P -> G : send_digest
+ G --> P : 回执或失败原因
+ end
+ R -> D : 更新终态、工具调用和成本明细
+ end
+end
+UI -> R : 重新读取运行、审批与 Trace
+R --> UI : 以运行状态显示投递结果
+@enduml

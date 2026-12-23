@@ -1,0 +1,35 @@
+@startuml
+!include style.iuml
+title M14b   目标运行生命周期  /  SDD 表 11
+[*] --> queued
+queued --> running : 已锁定版本
+queued --> cancelled : 暂停或删除
+queued --> budget_stopped : 预算不足
+running --> synthesised : 引用完整
+running --> degraded : 来源缺失或证据不足
+running --> failed : 超时或重试耗尽
+synthesised --> policy_check
+policy_check --> awaiting_approval : 必须人工审核
+policy_check --> delivering : L2 满足自动批准条件
+degraded --> awaiting_approval : 仍可供审核
+degraded --> aborted_degraded : 无可交付简报
+awaiting_approval --> approved : 人工批准
+awaiting_approval --> rejected : 拒绝
+awaiting_approval --> expired : 24 小时无决策
+approved --> delivering : 复查通过
+delivering --> delivered : 回执
+delivering --> delivery_failed : 重试耗尽
+state degraded #FFE6C7
+state awaiting_approval #FFE6C7
+state aborted_degraded #FFE4E5
+state failed #FFE4E5
+state delivery_failed #FFE4E5
+state budget_stopped #FFE4E5
+state rejected #F1F3F7
+state expired #F1F3F7
+state cancelled #F1F3F7
+state delivered #D9F4DC
+legend bottom
+  八种终态均应关联唯一终态事件、Trace 和账本。橙色为非终态。
+endlegend
+@enduml

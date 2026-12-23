@@ -1,0 +1,32 @@
+@startuml
+!include style.iuml
+title M14a   运行状态  /  API 可观察的 Run.state
+state "queued" as q
+state "running" as r
+state "awaiting_approval" as w #FFE6C7
+state "budget_stopped" as b #FFE4E5
+state "failed" as f #FFE4E5
+state "delivery_failed" as d #FFE4E5
+state "delivered" as ok #D9F4DC
+state "rejected" as no #F1F3F7
+state "expired" as ex #F1F3F7
+state "cancelled" as c #F1F3F7
+state "投递结果" as result <<choice>>
+[*] --> q
+q --> r : Worker 取出消息
+r --> b : 预算或限流
+r --> f : 执行失败 / 策略拒绝
+r --> w : 需要人工决策
+r --> result : 合格 L2 自动批准
+w --> result : 批准并复查
+w --> no : 拒绝
+w --> ex : 24 小时到期
+w --> c : 归档
+result --> ok : 模拟回执
+result --> d : 投递失败
+result --> f : 复查拒绝
+legend bottom
+  橙色是可等待状态。绿、红、灰色共七个终态，无后续迁移。
+  投递结果菱形仅表示判断。降级记录在 Trace.degraded。
+endlegend
+@enduml
