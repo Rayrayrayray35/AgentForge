@@ -17,6 +17,11 @@ from app.services.delivery import (
     DeliveryService,
     check_binding,
 )
+from app.services.model_config import (
+    default_model_config,
+    public_model_config,
+    update_model_config,
+)
 from app.services.orchestrator import RunOrchestrator
 from app.services.policy import PolicyEngine
 from app.services.scheduler import (
@@ -73,6 +78,7 @@ class Runtime:
         self.blocked_domains = list(blocked_domains) if blocked_domains is not None else None
         self.spec_resolver = spec_resolver or _default_spec_resolver
         self.schedule_enabled = False
+        self.model_config = default_model_config()
         self.runs: dict[str, Run] = {}
         self._last_delivery: DeliveryResult | None = None
 
@@ -384,6 +390,21 @@ class Runtime:
     def get_approval(self, approval_id: str) -> Approval | None:
         self.refresh_approvals()
         return self.approvals.find(approval_id)
+
+    def get_model_config(self) -> dict[str, Any]:
+        return public_model_config(self.model_config)
+
+    def change_model_config(self, payload: dict[str, Any]) -> dict[str, Any]:
+        self.model_config = update_model_config(self.model_config, payload)
+        self.audit.emit(
+            "workspace",
+            "model.config.updated",
+            provider=self.model_config["provider"],
+            model=self.model_config["model"],
+            version=self.model_config["version"],
+            api_key_set=bool(self.model_config.get("api_key")),
+        )
+        return self.get_model_config()
 
 
 

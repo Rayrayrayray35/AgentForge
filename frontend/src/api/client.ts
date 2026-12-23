@@ -72,6 +72,33 @@ export interface Trace {
   } | null;
   policy?: { reason: string; allowed: boolean } | null;
 }
+export interface ModelProviderInfo {
+  label: string;
+  models: string[];
+  default_model: string;
+  default_version: string;
+  default_base_url: string;
+}
+export interface ToolCompatibility {
+  tool: Tool;
+  label: string;
+  deepseek: boolean;
+  qwen: boolean;
+  reason: string;
+}
+export interface ModelConfig {
+  provider: string;
+  model: string;
+  version: string;
+  base_url: string;
+  api_key_set: boolean;
+  api_key_masked: string;
+  providers: Record<string, ModelProviderInfo>;
+  compatibility: {
+    tools: ToolCompatibility[];
+    model_uses: { use: string; label: string; allowed: boolean; note: string }[];
+  };
+}
 const errors: Record<number, string> = {
   400: "请求内容有误",
   401: "请重新登录",
@@ -94,11 +121,12 @@ export class ApiError extends Error {
     );
   }
 }
-async function request<T>(path: string, body?: object): Promise<T> {
+async function request<T>(path: string, body?: object, method?: "GET" | "POST" | "PUT"): Promise<T> {
+  const verb = method ?? (body ? "POST" : "GET");
   const response = await fetch("/api/" + path, {
+    method: verb,
     signal: AbortSignal.timeout(path === "runs" && body ? 190000 : 30000),
     ...(body && {
-      method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     }),
@@ -174,4 +202,12 @@ export const api = {
   approvals: () => request<Approval[]>("approvals"),
   decide: (id: string, choice: "approve" | "reject") =>
     request<Approval>("approvals/" + id + "/" + choice, {}),
+  model: () => request<ModelConfig>("model"),
+  saveModel: (payload: {
+    provider: string;
+    model: string;
+    version: string;
+    base_url: string;
+    api_key?: string;
+  }) => request<ModelConfig>("model", payload, "PUT"),
 };

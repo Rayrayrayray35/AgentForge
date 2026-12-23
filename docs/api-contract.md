@@ -15,5 +15,6 @@
 | GET /approvals | 读取审批。单条审批包含 run_id、preview、recipient、policy_reason、content_hash、expires_at、used_at 和 status。运行时独占创建权限。 |
 | POST /approvals/{id}/approve 或 /reject | 仅处理有效待审批。批准后重读运行状态判断结果。归档、已使用、已拒绝、已过期或凭据不一致均不允许再投递。 |
 | GET /workspace，POST /workspace/schedule | 前者返回 persistent、scheduled、scheduler_error 和 UTC 月账本，后者传入布尔字段 enabled。开关覆盖当前所有已发布简报。 |
+| GET /model，PUT /model | 读取/更新模型配置：provider（deepseek / qwen）、model、version、base_url、api_key。响应只返回 api_key_set / api_key_masked；同时返回六工具与模型 API 的兼容性矩阵。 |
 
 404 表示记录不存在，405 表示方法不可用，409 表示版本、审批或幂等冲突，422 表示输入无效。业务校验也可能以 200 返回 valid=false。模拟费用以美元计，不会实际扣款。

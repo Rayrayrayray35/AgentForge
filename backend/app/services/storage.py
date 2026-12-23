@@ -39,6 +39,7 @@ class Store:
             "seen": list(rt.queue._seen),
             "pending": [m.to_json() for m in rt.queue._messages],
             "scheduled": rt.schedule_enabled,
+            "model_config": rt.model_config,
         }
         events = rt.audit._events
         entries = rt.cost_ledger._entries
@@ -86,6 +87,7 @@ class Store:
                 QueueMessage.from_dict(json.loads(m)) for m in data["pending"]
             )
             rt.schedule_enabled = data["scheduled"]
+            rt.model_config.update(data.get("model_config") or {})
             for tid, trace in data["traces"].items():
                 for call in trace["tool_calls"]:
                     rt.gateway.calls.append(call)

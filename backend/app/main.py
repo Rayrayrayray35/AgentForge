@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool
 
-from app.api.routes import approvals, health, runs, specs
+from app.api.routes import approvals, health, model, runs, specs
 from app.services.budget import monthly
 from app.services.clock import utcnow
 from app.services.runtime import get_runtime
@@ -74,14 +74,17 @@ app.state.lock = asyncio.Lock()
 async def serialize_workspace(request: Request, call_next):
     if not request.url.path.startswith("/api/"):
         return await call_next(request)
-    if request.method == "POST" and request.headers.get("sec-fetch-site") == "cross-site":
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.headers.get("sec-fetch-site") == "cross-site":
         return JSONResponse({"detail": "Cross-site changes are disabled"}, status_code=403)
     async with app.state.lock:
         store = app.state.store
         count = get_runtime().audit.count()
         try:
             response = await call_next(request)
-            if store and (request.method == "POST" or get_runtime().audit.count() != count):
+            if store and (
+                request.method in {"POST", "PUT", "PATCH", "DELETE"}
+                or get_runtime().audit.count() != count
+            ):
                 await asyncio.to_thread(store.save, get_runtime())
             return response
         except Exception:
@@ -117,3 +120,4 @@ app.include_router(health.router)
 app.include_router(specs.router, prefix="/api")
 app.include_router(runs.router, prefix="/api")
 app.include_router(approvals.router, prefix="/api")
+app.include_router(model.router, prefix="/api")

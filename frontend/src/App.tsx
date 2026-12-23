@@ -3,6 +3,7 @@ import {
   PanelsTopLeft,
   Activity,
   Inbox,
+  Cpu,
   RefreshCw,
   LoaderCircle,
   AlertTriangle,
@@ -19,11 +20,13 @@ import {
 import { useClock, type Act } from "./shared";
 import Studio from "./Studio";
 import Records from "./Records";
+import ModelConfig from "./ModelConfig";
 
 const tabs = [
   ["简报工作室", PanelsTopLeft],
   ["运行记录", Activity],
   ["审批队列", Inbox],
+  ["模型设置", Cpu],
 ] as const;
 export default function App() {
   const [tab, setTab] = useState(0),
@@ -194,7 +197,7 @@ export default function App() {
           <div hidden={tab !== 0}>
             <Studio {...{ specs, act, refresh, go }} />
           </div>
-          {tab !== 0 && (
+          {tab !== 0 && tab !== 3 && (
             <Records
               key={tab + focus}
               {...{
@@ -212,6 +215,7 @@ export default function App() {
               review={tab === 2}
             />
           )}
+          {tab === 3 && <ModelConfig act={act} />}
         </fieldset>
         <footer>
           使用模拟数据源和模拟投递。

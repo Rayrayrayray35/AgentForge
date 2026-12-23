@@ -862,3 +862,88 @@ pre {
 .diff p {
   margin: 16px 0;
 }
+
+.model-config {
+  grid-template-columns: minmax(0, 1.15fr) minmax(360px, 1fr);
+  align-items: start;
+}
+.model-config .wide {
+  grid-column: 1 / -1;
+}
+.model-note p {
+  margin: 0 0 12px;
+  color: #4f5468;
+  font-size: 13px;
+  line-height: 1.6;
+}
+.model-note h3 {
+  font-size: 14px;
+  margin: 18px 0 8px;
+}
+.matrix-wrap {
+  overflow-x: auto;
+}
+.matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  line-height: 1.45;
+}
+.matrix th,
+.matrix td {
+  border: 1px solid #e5e7f0;
+  padding: 8px 9px;
+  text-align: left;
+  vertical-align: top;
+}
+.matrix th {
+  background: #f6f7fc;
+  white-space: nowrap;
+  font-weight: 650;
+}
+.matrix td:first-child {
+  min-width: 125px;
+}
+.matrix td:nth-child(2),
+.matrix td:nth-child(3) {
+  white-space: nowrap;
+}
+.matrix code {
+  display: block;
+  margin-top: 2px;
+  color: #6c7085;
+  font-size: 11px;
+}
+.model-uses {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.model-uses li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+}
+.model-uses small {
+  display: block;
+  margin-top: 2px;
+  color: #777c91;
+  font-size: 12px;
+}
+.success {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border: 1px solid #bfe3ce;
+  background: #f1fbf4;
+  color: #17623a;
+  border-radius: 8px;
+  font-size: 13px;
+}
+@media (max-width: 900px) {
+  .model-config {
+    grid-template-columns: 1fr;
+  }
+}
