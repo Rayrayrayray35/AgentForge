@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.models.schemas import AgentSpec, SpecDraft, SpecStatus, ValidationResult
 from app.services.builder import BuilderAgent
+from app.services.runtime import Runtime, get_runtime
 from app.services.validator import SpecValidator
 
 router = APIRouter(prefix="/specs", tags=["specs"])
@@ -34,6 +35,8 @@ def reset_spec_store() -> None:
 def get_spec_version(spec_id: str, version: int | None = None) -> AgentSpec | None:
     if version is None:
         return _store.get(spec_id)
+    if spec_id in _store and _store[spec_id].status == SpecStatus.ARCHIVED:
+        return None
     for candidate in _versions.get(spec_id, []):
         if candidate.version == version:
             return candidate
@@ -70,25 +73,45 @@ def get_spec(spec_id: str) -> AgentSpec:
 
 @router.post("/draft", response_model=SpecDraft)
 def draft_spec(payload: dict[str, str]) -> SpecDraft:
-    return _builder.draft(payload.get("prompt", ""))
+    text = payload.get("prompt", "").strip()
+    if not text or len(text) > 500:
+        raise HTTPException(422, "prompt 请输入 1 到 500 个字符")
+    try:
+        return _builder.draft(text)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+def checked(spec_id: str, version: int | None) -> AgentSpec:
+    spec = get_spec(spec_id)
+    if version is not None and spec.version != version:
+        raise HTTPException(409, "版本已更新，请刷新")
+    return spec
+
+
+def transition(spec: AgentSpec, status: SpecStatus) -> AgentSpec:
+    updated = spec.model_copy(update={"status": status}, deep=True)
+    _store[spec.id] = updated
+    if status != SpecStatus.ARCHIVED:
+        _versions[spec.id][-1] = updated
+    get_runtime().audit.emit(f"spec:{spec.id}", f"spec.{status.value}", version=spec.version)
+    return updated
 
 
 @router.post("/{spec_id}/validate", response_model=ValidationResult)
-def validate_spec(spec_id: str) -> ValidationResult:
-    spec = _store.get(spec_id)
-    if spec is None:
-        raise HTTPException(status_code=404, detail="spec not found")
+def validate_spec(spec_id: str, version: int | None = None) -> ValidationResult:
+    spec = checked(spec_id, version)
+    if spec.status == SpecStatus.ARCHIVED:
+        raise HTTPException(409, "已归档，请先创建新版本")
     result = _validator.validate(SpecDraft(**spec.model_dump()))
-    if result.valid:
-        spec.status = SpecStatus.VALIDATED
+    if result.valid and spec.status == SpecStatus.DRAFT:
+        transition(spec, SpecStatus.VALIDATED)
     return result
 
 
 @router.post("/{spec_id}/revisions", response_model=AgentSpec)
-def revise_spec(spec_id: str, draft: SpecDraft) -> AgentSpec:
-    current = _store.get(spec_id)
-    if current is None:
-        raise HTTPException(status_code=404, detail="spec not found")
+def revise_spec(spec_id: str, draft: SpecDraft, version: int | None = None) -> AgentSpec:
+    current = checked(spec_id, version)
     next_version = current.version + 1
     spec = _new_spec(draft, spec_id=spec_id, version=next_version)
     _store[spec_id] = spec
@@ -104,20 +127,31 @@ def list_versions(spec_id: str) -> list[AgentSpec]:
 
 
 @router.post("/{spec_id}/publish", response_model=AgentSpec)
-def publish_spec(spec_id: str) -> AgentSpec:
-    spec = _store.get(spec_id)
-    if spec is None:
-        raise HTTPException(status_code=404, detail="spec not found")
+def publish_spec(spec_id: str, version: int | None = None) -> AgentSpec:
+    spec = checked(spec_id, version)
     if spec.status not in (SpecStatus.VALIDATED, SpecStatus.PUBLISHED):
         raise HTTPException(status_code=409, detail="spec must be validated before publishing")
-    spec.status = SpecStatus.PUBLISHED
-    return spec
+    return transition(spec, SpecStatus.PUBLISHED)
 
 
 @router.post("/{spec_id}/archive", response_model=AgentSpec)
-def archive_spec(spec_id: str) -> AgentSpec:
-    spec = _store.get(spec_id)
-    if spec is None:
-        raise HTTPException(status_code=404, detail="spec not found")
-    spec.status = SpecStatus.ARCHIVED
-    return spec
+def archive_spec(spec_id: str, version: int | None = None) -> AgentSpec:
+    spec = checked(spec_id, version)
+    get_runtime().cancel_pending(spec_id)
+    return transition(spec, SpecStatus.ARCHIVED)
+
+
+@router.post("/{spec_id}/dry-run")
+def dry_run(spec_id: str, version: int) -> dict:
+    spec = checked(spec_id, version)
+    if spec.status not in (SpecStatus.VALIDATED, SpecStatus.PUBLISHED):
+        raise HTTPException(409, "请先校验版本")
+    # Isolated stores and explicit L1 ensure no delivery or production state change.
+    preview = spec.model_copy(update={"autonomy_level": 1}, deep=True)
+    result = Runtime().orchestrator.run(preview, version)
+    return {
+        "preview": result["digest_preview"],
+        "error": result["error"],
+        "cost_usd": result["cost_usd"],
+        "state": result["state"],
+    }

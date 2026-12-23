@@ -230,6 +230,10 @@ def test_scheduled_at_is_truncated_and_invalid_rejected(runtime: Runtime) -> Non
 
 def test_l2_owner_only_spec_auto_delivers_through_api(runtime: Runtime) -> None:
     spec = publish_spec(autonomy_level=2)
+    for _ in range(3):
+        gated = client.post("/api/runs", json={"spec_id": spec["id"]}).json()
+        assert gated["state"] == "awaiting_approval"
+        assert client.post(f"/api/approvals/{gated['approval_id']}/approve").status_code == 200
     response = client.post("/api/runs", json={"spec_id": spec["id"]})
     assert response.status_code == 200
     run = response.json()

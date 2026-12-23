@@ -135,12 +135,11 @@ class PolicyEngine:
         if (
             autonomy_level == 2
             and owner_only
-            and prior_clean_runs is not None
-            and prior_clean_runs < MIN_CLEAN_RUNS_FOR_L2
+            and (prior_clean_runs or 0) < MIN_CLEAN_RUNS_FOR_L2
         ):
             reasons.append(
                 f"L2 requires {MIN_CLEAN_RUNS_FOR_L2} clean runs "
-                f"(currently {prior_clean_runs})"
+                f"(currently {prior_clean_runs or 0})"
             )
 
         recipient_value = (recipient or "").strip()

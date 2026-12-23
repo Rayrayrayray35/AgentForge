@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-from typing import Any
-
 from fastapi import APIRouter, HTTPException
 
 from app.models.schemas import Approval
@@ -16,13 +14,7 @@ def list_approvals() -> list[Approval]:
     return get_runtime().list_approvals()
 
 
-@router.post("", response_model=Approval)
-def create_approval(payload: dict[str, Any]) -> Approval:
-    return get_runtime().create_approval(
-        run_id=str(payload.get("run_id", "")),
-        preview=str(payload.get("preview", "")),
-        recipient=str(payload.get("recipient", "owner")),
-    )
+# Only the orchestrator may create an approval with a pinned version.
 
 
 @router.post("/{approval_id}/approve", response_model=Approval)

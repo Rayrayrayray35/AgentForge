@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import threading
 import time
 from dataclasses import asdict, dataclass
@@ -29,6 +31,21 @@ class ApprovalNotFoundError(KeyError):
 
 class ApprovalStateError(ValueError):
     """Approval is not in a state that allows the requested transition."""
+
+
+def fingerprint(context: dict, preview: str) -> str:
+    payload = json.dumps([context, preview], sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(payload.encode()).hexdigest()
+
+
+def check_binding(approval: Approval, context: dict) -> None:
+    if (not context.get("spec_id") or not context.get("spec_version")
+            or not context.get("trace_id") or not context.get("digest")
+            or context.get("run_id") != approval.run_id
+            or context.get("recipient") != approval.recipient
+            or context.get("recipients") != [approval.recipient]
+            or approval.content_hash != fingerprint(context, approval.preview)):
+        raise ApprovalStateError("审批内容、版本或收件人不匹配")
 
 
 class ApprovalService:
@@ -81,6 +98,7 @@ class ApprovalService:
             id=approval_id or str(uuid4()),
             run_id=run_id,
             status="pending",
+            content_hash=fingerprint(context or {}, preview),
             preview=preview,
             recipient=recipient,
             policy_reason=policy_reason,
@@ -132,6 +150,14 @@ class ApprovalService:
         with self._lock:
             refreshed = [self._raw(approval.id) for approval in self._approvals.values()]
             return [approval.model_copy(deep=True) for approval in refreshed]
+
+    def cancel(self, approval_id: str) -> None:
+        with self._lock:
+            approval = self._raw(approval_id)
+            if approval.status != "pending":
+                raise ApprovalStateError("approval is no longer pending")
+            approval.status = "cancelled"
+        self._audit(approval, "approval.cancelled")
 
     def approve(self, approval_id: str) -> Approval:
         with self._lock:
@@ -269,6 +295,7 @@ class DeliveryService:
         if approval.status != "approved":
             raise ApprovalStateError(f"approval is not approved (status={approval.status})")
 
+        check_binding(approval, context)
         digest = context.get("digest")
         if digest is None:
             digest = approval.preview
@@ -304,13 +331,10 @@ class DeliveryService:
                 error=decision.reason,
             )
 
+        digest_to_send = decision.masked_content if decision.masked_content is not None else str(digest)
+        if digest_to_send != approval.preview:
+            raise ApprovalStateError("投递内容与审批预览不匹配")
         consumed = self.approvals.consume(approval_id)
-
-        digest_to_send = (
-            decision.masked_content
-            if decision.pii_detected and decision.masked_content is not None
-            else str(digest)
-        )
         payload: dict[str, Any] = {"digest": digest_to_send, "recipients": recipients}
         if context.get("subject"):
             payload["subject"] = context["subject"]

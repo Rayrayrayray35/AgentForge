@@ -4,7 +4,7 @@ from datetime import datetime
 from enum import Enum
 from typing import Any
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, computed_field
 
 
 class ToolName(str, Enum):
@@ -28,6 +28,7 @@ class RunState(str, Enum):
     RUNNING = "running"
     AWAITING_APPROVAL = "awaiting_approval"
     DELIVERED = "delivered"
+    CANCELLED = "cancelled"
     REJECTED = "rejected"
     EXPIRED = "expired"
     DELIVERY_FAILED = "delivery_failed"
@@ -37,14 +38,20 @@ class RunState(str, Enum):
 
 class SpecDraft(BaseModel):
     name: str = Field(min_length=1, max_length=120)
-    prompt: str = Field(min_length=1, max_length=4000)
-    schedule: str = Field(default="0 8 * * *", description="Cron expression in local timezone")
+    prompt: str = Field(min_length=1, max_length=500)
+    schedule: str = Field(default="0 8 * * *", description="Five-field Cron expression in UTC")
     tools: list[ToolName] = Field(default_factory=list)
     autonomy_level: int = Field(default=1, ge=0, le=2)
     owner_id: str = "owner"
 
 
 class AgentSpec(SpecDraft):
+    @computed_field
+    @property
+    def estimated_cost_usd(self) -> float:
+        from app.tools.gateway import TOOL_COSTS_USD
+        return round(sum(TOOL_COSTS_USD[t] for t in self.tools), 6)
+
     id: str
     version: int = 1
     status: SpecStatus = SpecStatus.DRAFT
@@ -53,6 +60,8 @@ class AgentSpec(SpecDraft):
 
 class ValidationResult(BaseModel):
     valid: bool
+    estimated_cost_usd: float = 0
+    field_errors: dict[str, str] = Field(default_factory=dict)
     errors: list[str] = Field(default_factory=list)
 
 
@@ -76,6 +85,7 @@ class Approval(BaseModel):
     id: str
     run_id: str
     status: str = "pending"
+    content_hash: str = ""
     preview: str = ""
     recipient: str = "owner"
     policy_reason: str = ""

@@ -6,9 +6,11 @@ from datetime import datetime
 from typing import Any
 
 from app.models.schemas import Run, RunState
+from app.services.budget import monthly
 from app.services.clock import ensure_utc, utcnow
 
 TERMINAL_STATES = {
+    RunState.CANCELLED,
     RunState.DELIVERED,
     RunState.REJECTED,
     RunState.EXPIRED,
@@ -97,6 +99,23 @@ class RunWorker:
         if self.blocked_domains is not None:
             kwargs.setdefault("blocked_domains", self.blocked_domains)
 
+        if spec is not None and hasattr(self.orchestrator, "trace_store"):
+            clean = 0
+            for previous in self.run_store.values():
+                if (previous.spec_id != run.spec_id or previous.spec_version != run.spec_version
+                        or previous.state != RunState.DELIVERED):
+                    continue
+                trace = self.orchestrator.trace_store.get(previous.trace_id)
+                if (trace and not trace.get("degraded") and trace.get("policy")
+                        and not trace["policy"].get("pii_detected")
+                        and trace["policy"].get("allowed")
+                        and (trace.get("delivery") or {}).get("status") == "sent"):
+                    clean += 1
+            kwargs["prior_clean_runs"] = clean
+            budget = monthly(self.orchestrator, self.run_store, self._now())
+            if budget["warning"]:
+                self._audit(run.trace_id, "budget.warning", **budget)
+            kwargs["max_cost_usd"] = min(self.orchestrator.max_cost_usd, budget["remaining"])
         try:
             if spec is not None:
                 result = self.orchestrator.run(

@@ -1,38 +1,177 @@
-export type ToolName =
-  | "search_web"
-  | "fetch_page"
-  | "read_feed"
-  | "parse_document"
-  | "diff_snapshot"
-  | "send_digest";
-
-export type SpecDraft = {
+export const tools = [
+  "search_web",
+  "fetch_page",
+  "read_feed",
+  "parse_document",
+  "diff_snapshot",
+  "send_digest",
+] as const;
+export type Tool = (typeof tools)[number];
+export interface Draft {
   name: string;
   prompt: string;
   schedule: string;
-  tools: ToolName[];
-  autonomy_level: number;
   owner_id: string;
-};
-
-const API_BASE = import.meta.env.VITE_API_BASE ?? "http://127.0.0.1:8000";
-
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    headers: { "Content-Type": "application/json", ...(init?.headers ?? {}) },
-    ...init,
-  });
-  if (!response.ok) throw new Error(`${response.status} ${response.statusText}`);
-  return (await response.json()) as T;
+  autonomy_level: number;
+  tools: Tool[];
 }
-
+export interface Spec extends Draft {
+  estimated_cost_usd: number;
+  id: string;
+  version: number;
+  status: string;
+  created_at: string;
+}
+export interface Run {
+  id: string;
+  spec_id: string;
+  spec_version: number;
+  state: string;
+  scheduled_at: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  trace_id: string;
+  steps: number;
+  tool_calls: number;
+  cost_usd: number;
+  approval_id: string | null;
+  error: string | null;
+}
+export interface Approval {
+  id: string;
+  run_id: string;
+  status: string;
+  preview: string;
+  recipient: string;
+  policy_reason: string;
+  content_hash: string;
+  expires_at: string | null;
+  used_at: string | null;
+}
+export interface Trace {
+  run_id: string;
+  spec_id: string;
+  trace_id: string;
+  spec_version: number;
+  state: string;
+  audit: { event: string; at: string }[];
+  digest_preview: string | null;
+  approval?: Approval | null;
+  tool_calls: {
+    tool: Tool;
+    status: string;
+    cost_usd: number;
+    latency_ms: number;
+  }[];
+  diff: { changed: boolean; added: string[]; removed: string[] } | null;
+  delivery?: {
+    status: string;
+    attempts: number;
+    receipt?: { message_id?: string } | null;
+    error?: string | null;
+  } | null;
+  policy?: { reason: string; allowed: boolean } | null;
+}
+const errors: Record<number, string> = {
+  400: "请求内容有误",
+  401: "请重新登录",
+  403: "无权执行此操作",
+  404: "记录或接口不存在，请刷新",
+  409: "状态已变更或操作重复，请刷新",
+  422: "请检查输入字段",
+  429: "请求过于频繁，请稍后重试",
+  500: "服务处理失败",
+  502: "无法连接后端",
+  503: "服务暂不可用",
+};
+export class ApiError extends Error {
+  constructor(
+    public code: number,
+    public fields: string[],
+  ) {
+    super(
+      [errors[code] || "请求失败", ...fields].join(" · ") + " (" + code + ")",
+    );
+  }
+}
+async function request<T>(path: string, body?: object): Promise<T> {
+  const response = await fetch("/api/" + path, {
+    signal: AbortSignal.timeout(path === "runs" && body ? 190000 : 30000),
+    ...(body && {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+  });
+  const data = await response.json().catch(() => null);
+  if (!response.ok) {
+    const detail = data?.detail;
+    throw new ApiError(
+      response.status,
+      Array.isArray(detail)
+        ? detail.map((e) => e.loc?.slice(1).join(".") + " " + e.msg)
+        : [detail].filter(Boolean),
+    );
+  }
+  if (!data) throw new Error("响应格式异常，请检查 API 服务");
+  return data;
+}
+export function explain(error: unknown) {
+  if (error instanceof DOMException && error.name === "TimeoutError")
+    return "请求超时，请刷新确认操作结果。";
+  if (error instanceof TypeError) return "连接失败，请检查本地服务并刷新。";
+  return error instanceof Error ? error.message : "操作失败，请刷新重试。";
+}
+export interface Workspace {
+  persistent: boolean;
+  scheduled: boolean;
+  scheduler_error: boolean;
+  budget: {
+    month: string;
+    spent: number;
+    reserved: number;
+    remaining: number;
+    limit: number;
+    warning: boolean;
+  };
+}
 export const api = {
-  health: () => request<{ status: string }>("/health"),
-  listSpecs: () => request<unknown[]>("/api/specs"),
-  draftSpec: (prompt: string) =>
-    request<SpecDraft>("/api/specs/draft", { method: "POST", body: JSON.stringify({ prompt }) }),
-  validateSpec: (id: string) =>
-    request<{ valid: boolean; errors: string[] }>(`/api/specs/${id}/validate`, { method: "POST" }),
-  listRuns: () => request<unknown[]>("/api/runs"),
-  listApprovals: () => request<unknown[]>("/api/approvals"),
+  workspace: () => request<Workspace>("workspace"),
+  schedule: (enabled: boolean) =>
+    request<Workspace>("workspace/schedule", { enabled }),
+  archive: (s: Spec) =>
+    request<Spec>("specs/" + s.id + "/archive?version=" + s.version, {}),
+  preview: (s: Spec) =>
+    request<{ preview: string | null; error: string | null; cost_usd: number }>(
+      "specs/" + s.id + "/dry-run?version=" + s.version,
+      {},
+    ),
+  specs: () => request<Spec[]>("specs"),
+  versions: (id: string) => request<Spec[]>("specs/" + id + "/versions"),
+  draft: (prompt: string) => request<Draft>("specs/draft", { prompt }),
+  save: (draft: Draft, id?: string, version?: number) =>
+    request<Spec>(
+      id ? "specs/" + id + "/revisions?version=" + version : "specs",
+      draft,
+    ),
+  validate: (id: string, version: number) =>
+    request<{
+      valid: boolean;
+      errors: string[];
+      estimated_cost_usd: number;
+      field_errors: Record<string, string>;
+    }>("specs/" + id + "/validate?version=" + version, {}),
+  publish: (s: Spec) =>
+    request<Spec>("specs/" + s.id + "/publish?version=" + s.version, {}),
+  run: (s: Spec) =>
+    request<Run>("runs", {
+      spec_id: s.id,
+      spec_version: s.version,
+      idempotency_key: crypto.randomUUID(),
+    }),
+  runs: () => request<Run[]>("runs"),
+  trace: (id: string) => request<Trace>("runs/" + id + "/trace"),
+  approvals: () => request<Approval[]>("approvals"),
+  decide: (id: string, choice: "approve" | "reject") =>
+    request<Approval>("approvals/" + id + "/" + choice, {}),
 };

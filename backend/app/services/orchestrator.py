@@ -319,7 +319,7 @@ class RunOrchestrator:
             url = search_urls[0] if search_urls else self._default_url(allowed_domains, "/feed.xml")
             return {"url": url, "limit": 3}
         if tool == ToolName.PARSE_DOCUMENT:
-            document_ref = search_urls[0] if search_urls else f"{spec_id}:v{spec_version}"
+            document_ref = search_urls[0] if search_urls else f"document:v{spec_version}"
             return {"document_ref": document_ref, "content_type": "text/plain"}
         if tool == ToolName.DIFF_SNAPSHOT:
             if previous_snapshot is not None:
@@ -391,7 +391,7 @@ class RunOrchestrator:
                 "## Cost",
                 f"Estimated tool cost: ${cost_usd:.4f}",
                 "",
-                f"Spec: {spec_id} v{spec_version}",
+                f"Spec version: v{spec_version}",
             ]
         )
         return "\n".join(lines).strip() + "\n"
@@ -419,11 +419,12 @@ class RunOrchestrator:
             approval = self.approvals.find(approval_id)
             if approval is not None:
                 trace["approval"] = approval.model_dump(mode="json")
-        trace["finished_at"] = ensure_utc(self._now()).isoformat()
+        trace["finished_at"] = (None if state == RunState.AWAITING_APPROVAL
+                                else ensure_utc(self._now()).isoformat())
         self.trace_store.save(trace_id, trace)
         self.audit.emit(
             trace_id,
-            "run.finished",
+            "run.paused" if state == RunState.AWAITING_APPROVAL else "run.finished",
             run_id=trace.get("run_id"),
             spec_id=trace.get("spec_id"),
             spec_version=trace.get("spec_version"),
@@ -465,7 +466,7 @@ class RunOrchestrator:
         allowed_domains: list[str] | None = None,
         blocked_domains: list[str] | None = None,
         source_domains: list[str] | None = None,
-        prior_clean_runs: int | None = None,
+        prior_clean_runs: int | None = 0,
         degraded: bool = False,
         max_cost_usd: float | None = None,
         budget: RunBudget | None = None,
@@ -702,7 +703,9 @@ class RunOrchestrator:
         trace["policy"] = policy_trace
         trace["sources"] = sources
         preview_source = decision.masked_content if decision.masked_content is not None else digest
-        trace["digest_preview"] = preview_source[:2000]
+        trace["digest_preview"] = preview_source
+        trace["degraded"] = degraded_run
+        trace["prior_clean_runs"] = prior_clean_runs
         self.audit.emit(
             trace_id,
             "policy.evaluated",
@@ -742,7 +745,7 @@ class RunOrchestrator:
         }
         approval = self.approvals.create(
             run_id=run_id,
-            preview=preview_source[:2000],
+            preview=preview_source,
             recipient=recipient,
             policy_reason=decision.reason,
             context=approval_context,
