@@ -10,7 +10,6 @@ from app.services.auth import (
     ROLE_PERMISSIONS,
     login,
     logout,
-    public_user,
     user_for_token,
 )
 
