@@ -272,6 +272,7 @@ export default function Home({
               <span>
                 <b>{s.name}</b>
                 <small>
+                  {s.news_mode === "online" ? "联网" : "离线"} ·{" "}
                   {summary(s.schedule)} · v{s.version} {labels[s.status]}
                 </small>
               </span>

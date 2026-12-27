@@ -84,9 +84,8 @@ export default function ModelConfig({ act }: Props) {
           <div>
             <h1>模型设置</h1>
             <p>
-              选择 DeepSeek 或通义千问，填写模型、版本和 API
-              配置。保存后，生成草稿与摘要时会尝试调用该
-              API；失败时自动回退到确定性/模板模式。
+              联网简报可使用 DeepSeek
+              或通义千问生成导读和逐条摘要。预览和正式运行均可能产生模型费用。离线模拟不会调用模型。
             </p>
           </div>
         </div>
@@ -109,9 +108,8 @@ export default function ModelConfig({ act }: Props) {
         <div>
           <h1>模型设置</h1>
           <p>
-            选择 DeepSeek 或通义千问，填写模型、版本和 API
-            配置。保存后，生成草稿与摘要时会尝试调用该
-            API；失败时自动回退到确定性/模板模式。
+            联网简报可使用 DeepSeek
+            或通义千问生成导读和逐条摘要。预览和正式运行均可能产生模型费用。离线模拟不会调用模型。
           </p>
         </div>
       </div>
@@ -256,11 +254,7 @@ export default function ModelConfig({ act }: Props) {
             六工具与模型 API 兼容性声明
           </h2>
           <p>
-            模型 API
-            只负责语言生成；下面六个工具是运行时适配器（搜索、抓取、读取、解析、对比、投递）。
-            当前它们
-            <b>均不允许直接使用 DeepSeek 或通义千问的模型 API</b>
-            ，需要各自的服务/通道。
+            搜索和采集由新闻工具负责。模型只接收用于摘要的新闻材料，原文链接由系统保留。
           </p>
           <div className="matrix-wrap">
             <table className="matrix">

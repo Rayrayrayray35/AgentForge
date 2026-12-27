@@ -1,3 +1,4 @@
+import { DigestPreview } from "./DigestPreview";
 import { useReducer, useState, useEffect, useRef } from "react";
 import {
   Globe,
@@ -91,6 +92,11 @@ const examples = [
   "每天北京时间 18:00 汇总高校招生、竞赛和奖学金公告。",
 ];
 const blank: Draft = {
+  news_mode: "offline",
+  news_query: "",
+  news_days: 7,
+  news_limit: 5,
+  use_ai: true,
   name: "",
   prompt: "",
   owner_id: "owner",
@@ -127,12 +133,50 @@ function check(d: Draft) {
   if (!d.tools.length) e.tools = "请至少选择一个工具";
   else if (!d.tools.includes("send_digest"))
     e.tools = "运行时需要选择简报投递工具";
+  if (d.news_mode === "online") {
+    if (!d.news_query.trim() || /@|:\/\/|\d{10}/.test(d.news_query))
+      e.news_query = "请填写公开关键词，避免网址、邮箱或电话号码";
+    if (!d.tools.some((t) => t === "search_web" || t === "read_feed"))
+      e.tools = "联网时请至少开启网页搜索或订阅源读取";
+  }
   return e;
+}
+function suggestQuery(prompt: string) {
+  const topic = prompt.match(
+    /DeepSeek|OpenAI|ChatGPT|Claude|Gemini|英伟达|特斯拉|机器人|半导体|量子计算|新能源汽车|大模型/i,
+  );
+  if (topic) return topic[0];
+  if (/人工智能|\bai\b|AI领域|AI新闻/i.test(prompt)) return "人工智能";
+  return "";
 }
 function fromSpec(s?: Spec): Draft {
   if (!s) return blank;
-  const { name, prompt, tools, owner_id, schedule, autonomy_level } = s;
-  return { name, prompt, tools, owner_id, schedule, autonomy_level };
+  const {
+    name,
+    prompt,
+    tools,
+    owner_id,
+    schedule,
+    autonomy_level,
+    news_mode,
+    news_query,
+    news_days,
+    news_limit,
+    use_ai,
+  } = s;
+  return {
+    name,
+    prompt,
+    tools,
+    owner_id,
+    schedule,
+    autonomy_level,
+    news_mode,
+    news_query,
+    news_days,
+    news_limit,
+    use_ai,
+  };
 }
 type Recovery = {
   d: Draft;
@@ -194,6 +238,86 @@ export default function Studio({
     [dirty, mark] = useState(false),
     [errors, show] = useState<Errors>({});
   const [preview, setPreview] = useState<string>();
+  const [previewFailed, setPreviewFailed] = useState(false);
+  const [collecting, setCollecting] = useState(false);
+  const online = d.news_mode === "online";
+  const legacyTime = d.prompt.match(/工作日.*?(\d{1,2})[:：](\d{2})/);
+  const timeHint =
+    base &&
+    !/UTC|GMT|世界时/i.test(d.prompt) &&
+    legacyTime &&
+    +legacyTime[1] < 24 &&
+    d.schedule === base.schedule &&
+    d.schedule === [+legacyTime[2], +legacyTime[1], "*", "*", "1-5"].join(" ")
+      ? legacyTime
+      : null;
+  async function tryPreview(spec: Spec) {
+    setPreview(undefined);
+    setCollecting(true);
+    setPreviewFailed(false);
+    try {
+      const result = await api.preview(spec);
+      if (result.error || !result.preview) {
+        setPreviewFailed(true);
+        setPreview(result.error || "未生成内容，请重新试运行。");
+        return false;
+      }
+      setPreview(result.preview);
+      window.requestAnimationFrame(() =>
+        document
+          .querySelector(".form .preview-panel")
+          ?.scrollIntoView({ block: "nearest" }),
+      );
+      return true;
+    } catch (e) {
+      setPreviewFailed(true);
+      setPreview("这次试运行未完成。请稍后重试。");
+      throw e;
+    } finally {
+      setCollecting(false);
+    }
+  }
+  const [modelHint, setModelHint] = useState<string>();
+  useEffect(() => {
+    if (!online || !d.use_ai) return;
+    let current = true;
+    api
+      .model()
+      .then((m) => {
+        if (current) setModelHint(m.api_key_set ? m.model : "");
+      })
+      .catch(() => {
+        if (current) setModelHint(undefined);
+      });
+    return () => {
+      current = false;
+    };
+  }, [online, d.use_ai]);
+  const originalTools = useRef<Tool[]>([]);
+  function chooseMode(live: boolean) {
+    if (live === online) return;
+    if (!live) {
+      update({
+        news_mode: "offline",
+        tools: originalTools.current.length ? originalTools.current : d.tools,
+      });
+      return;
+    }
+    originalTools.current = d.tools;
+    update({
+      news_mode: "online",
+      news_query: d.news_query || suggestQuery(d.prompt),
+      tools: [
+        "search_web",
+        "read_feed",
+        "fetch_page",
+        ...(d.tools.includes("diff_snapshot")
+          ? ["diff_snapshot" as const]
+          : []),
+        "send_digest",
+      ],
+    });
+  }
   const [versions, setVersions] = useState<Spec[]>([]);
   const key =
     "af.draft." +
@@ -276,7 +400,7 @@ export default function Studio({
       return;
     }
     cleared.current = false;
-    set(cache.d);
+    set({ ...blank, ...cache.d });
     mark(true);
     setRecover(undefined);
     bump();
@@ -290,6 +414,7 @@ export default function Studio({
     show({});
   };
   function load(s?: Spec) {
+    originalTools.current = [];
     setPreview(undefined);
     setBase(s);
     discard();
@@ -356,6 +481,14 @@ export default function Studio({
       const index = examples.indexOf(d.prompt);
       if (index >= 0) draft.name = exampleNames[index];
       cleared.current = false;
+      if (/三条|3条/.test(d.prompt)) draft.news_limit = 3;
+      if (online) {
+        draft.news_mode = "online";
+        draft.news_query = suggestQuery(d.prompt) || d.news_query;
+        draft.news_days = d.news_days;
+        draft.use_ai = d.use_ai;
+        draft.tools = d.tools;
+      }
       set(draft);
       bump();
       move(2);
@@ -417,10 +550,10 @@ export default function Studio({
         };
         load(checked);
         move(3);
-        const resultPreview = await api.preview(checked);
-        setPreview(
-          resultPreview.error || resultPreview.preview || "没有生成预览",
-        );
+        if (!(await tryPreview(checked))) {
+          toast("校验已通过，试运行失败。请查看提示。", "warning");
+          return;
+        }
       }
       toast(validate ? "简报已通过校验" : "草稿已保存", "success");
     } catch (e) {
@@ -434,7 +567,11 @@ export default function Studio({
   async function publish(s: Spec) {
     const ok = await confirm({
       title: "发布 v" + s.version + "？",
-      message: "发布后该版本将锁定，可用于定时运行或立即运行。",
+      message:
+        "发布后该版本将锁定，可用于定时运行或立即运行。" +
+        (online && d.use_ai
+          ? "联网运行会调用已配置的模型，可能产生费用。"
+          : ""),
       confirmLabel: "发布版本",
       tone: "primary",
     });
@@ -514,6 +651,11 @@ export default function Studio({
     ? base
     : versions.find((v) => v.version === (base?.version || 0) - 1);
   const names: Record<keyof Draft, string> = {
+    news_mode: "采集模式",
+    news_query: "搜索关键词",
+    news_days: "时间范围（天）",
+    news_limit: "新闻条数",
+    use_ai: "AI 摘要",
     prompt: "需求",
     name: "名称",
     schedule: "时间",
@@ -640,7 +782,7 @@ export default function Studio({
               </div>
               {field("prompt")}
               <p className="muted">
-                输入主题、来源和频率，或选择模板后生成草稿。配置了模型时可能向服务商发送需求，请勿输入敏感信息。
+                草稿在本机生成，默认采用北京时间。下一步可选择离线模拟或联网采集。
               </p>
               {d.name && <button onClick={() => move(2)}>继续配置</button>}
             </section>
@@ -678,6 +820,18 @@ export default function Studio({
                 <div className="review-box">
                   <p>{d.prompt}</p>
                   <b>{summary(d.schedule)}</b>
+                  <p className="mode-status">
+                    {online
+                      ? "联网采集 · " +
+                        d.news_query +
+                        " · 近 " +
+                        d.news_days +
+                        " 天 · 最多 " +
+                        d.news_limit +
+                        " 条" +
+                        (d.use_ai ? " · 优先 AI 摘要，可能计费" : " · 新闻摘录")
+                      : "离线模拟 · 不联网，不调用 AI"}
+                  </p>
                   <p>
                     模拟收件人 · {d.owner_id}　
                     {d.autonomy_level === 2
@@ -721,6 +875,134 @@ export default function Studio({
                     />
                     {field("prompt")}
                   </label>
+                  <div className="wide news-settings">
+                    <div className="spread">
+                      <strong>采集模式</strong>
+                      <div
+                        className="mode-picker"
+                        role="group"
+                        aria-label="采集模式"
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={!online}
+                          onClick={() => chooseMode(false)}
+                        >
+                          离线模拟
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={online}
+                          onClick={() => chooseMode(true)}
+                        >
+                          <Globe />
+                          联网采集
+                        </button>
+                      </div>
+                    </div>
+                    {online ? (
+                      <>
+                        <div className="news-grid">
+                          <label>
+                            搜索关键词
+                            <input
+                              maxLength={80}
+                              placeholder="例如 人工智能"
+                              value={d.news_query}
+                              onChange={(e) =>
+                                update({ news_query: e.target.value })
+                              }
+                            />
+                            {field("news_query")}
+                          </label>
+                          <label>
+                            时间范围
+                            <select
+                              value={d.news_days}
+                              onChange={(e) =>
+                                update({ news_days: +e.target.value })
+                              }
+                            >
+                              {[1, 3, 7, 30].map((n) => (
+                                <option key={n} value={n}>
+                                  {n === 1 ? "24 小时" : "近 " + n + " 天"}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                          <label>
+                            最多条数
+                            <select
+                              value={d.news_limit}
+                              onChange={(e) =>
+                                update({ news_limit: +e.target.value })
+                              }
+                            >
+                              {[1, 2, 3, 4, 5, 6, 7, 8].map((n) => (
+                                <option key={n} value={n}>
+                                  {n} 条
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+                        </div>
+                        <p>
+                          {d.tools.includes("search_web")
+                            ? "仅将搜索关键词发给必应和 Google 新闻。"
+                            : ""}
+                          {d.tools.includes("read_feed")
+                            ? "同步读取 IT之家、量子位订阅源。"
+                            : ""}
+                          请勿填写私人信息。
+                        </p>
+                        <button
+                          className={"ai-option " + (d.use_ai ? "on" : "")}
+                          role="switch"
+                          aria-checked={d.use_ai}
+                          onClick={() => update({ use_ai: !d.use_ai })}
+                        >
+                          <Sparkles />
+                          AI 生成简报
+                          <span className="switch" />
+                        </button>
+                        <p>
+                          {d.use_ai
+                            ? modelHint === ""
+                              ? "未配置 API Key，本次将显示新闻摘录。管理员可在「模型设置」中添加密钥。"
+                              : "预览和正式运行会将新闻材料发给" +
+                                (modelHint || "已配置的模型") +
+                                "，可能产生费用。调用失败时显示原文摘录。"
+                            : "只展示新闻摘录和来源，不调用模型。"}
+                        </p>
+                      </>
+                    ) : (
+                      <p>使用本地示例检查流程和版式，不联网、不调用模型。</p>
+                    )}
+                  </div>
+                  {timeHint && (
+                    <div className="wide notice warning">
+                      当前计划为{summary(d.schedule)}
+                      ，与需求中的时间可能不一致。
+                      <button
+                        onClick={() => {
+                          const h = +timeHint[1];
+                          update({
+                            schedule: [
+                              +timeHint[2],
+                              (h + 16) % 24,
+                              "*",
+                              "*",
+                              h < 8 ? "0-4" : "1-5",
+                            ].join(" "),
+                          });
+                          bump();
+                        }}
+                      >
+                        改为北京时间 {String(+timeHint[1]).padStart(2, "0")}:
+                        {timeHint[2]}
+                      </button>
+                    </div>
+                  )}
                   <Schedule
                     key={revision}
                     cron={d.schedule}
@@ -774,19 +1056,16 @@ export default function Studio({
               {base && !dirty && status !== "archived" && (
                 <div className="estimate">
                   <span>
-                    每次预计{" "}
+                    工具模拟费用{" "}
                     <strong>${base.estimated_cost_usd.toFixed(4)}</strong> ·
-                    含模拟投递
+                    含模拟投递，不含模型费用
                   </span>
                   {status !== "draft" && (
                     <button
                       disabled={stale}
                       onClick={() =>
-                        act("试运行", async () => {
-                          const result = await api.preview(base);
-                          setPreview(
-                            result.error || result.preview || "没有生成预览",
-                          );
+                        act(online ? "正在采集新闻" : "试运行", async () => {
+                          await tryPreview(base);
                         })
                       }
                     >
@@ -795,12 +1074,23 @@ export default function Studio({
                   )}
                 </div>
               )}
+              {collecting && (
+                <p role="status" className="muted">
+                  {online
+                    ? "正在检索、核对来源并整理简报…"
+                    : "正在生成离线示例…"}
+                </p>
+              )}
               {preview && (
                 <section className="preview-panel">
                   <div className="panel-head">
                     <div>
                       <strong>试运行预览</strong>
-                      <small>不投递、不计费</small>
+                      <small>
+                        {online && d.use_ai && modelHint !== ""
+                          ? "不投递 · 模型可能计费"
+                          : "仅供预览 · 不投递"}
+                      </small>
                     </div>
                     <div className="row">
                       <CopyButton value={preview} label="复制预览" compact />
@@ -814,7 +1104,14 @@ export default function Studio({
                       </button>
                     </div>
                   </div>
-                  <pre className="preview">{preview}</pre>
+                  {previewFailed ? (
+                    <div className="news-error" role="alert">
+                      <strong>试运行未完成</strong>
+                      <p>{preview}</p>
+                    </div>
+                  ) : (
+                    <DigestPreview text={preview} />
+                  )}
                 </section>
               )}
               <div className="actions row">
@@ -858,7 +1155,11 @@ export default function Studio({
                   <button
                     disabled={stale}
                     className="primary"
-                    onClick={() => act("校验中", () => save(true))}
+                    onClick={() =>
+                      act(online ? "正在联网采集并生成简报" : "校验中", () =>
+                        save(true),
+                      )
+                    }
                   >
                     <CheckCheck />
                     {changed ? "保存并预览" : "校验并预览"}
@@ -902,6 +1203,7 @@ export default function Studio({
                 return (
                   <button
                     role="switch"
+                    disabled={online && t === "parse_document"}
                     aria-checked={on}
                     key={t}
                     className={"tool-row" + (on ? " on" : "")}
@@ -920,7 +1222,17 @@ export default function Studio({
                           <span className="required-tag">必需</span>
                         )}
                       </span>
-                      <span className="tool-desc">{desc}</span>
+                      <span className="tool-desc">
+                        {t === "parse_document"
+                          ? "仅支持离线模拟"
+                          : online && t === "fetch_page"
+                            ? "读取一篇受信站点正文"
+                            : online && t === "read_feed"
+                              ? "IT之家、量子位"
+                              : online && t === "search_web"
+                                ? "必应新闻、Google 新闻"
+                                : desc}
+                      </span>
                       <code>{t}</code>
                     </span>
                     <span className="switch" aria-hidden="true" />

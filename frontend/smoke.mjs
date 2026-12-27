@@ -108,6 +108,7 @@ try {
   await p.locator(".next-times time").nth(2).waitFor();
   await click("保存并预览");
   await see("试运行预览");
+  await see("离线模拟 · 示例数据");
   assert.equal((await json("specs"))[0].schedule, "30 0 * * 1");
   assert.equal((await json("runs")).length, 0);
   await shot("studio");
@@ -225,6 +226,12 @@ try {
   await p.locator("dialog button").filter({ hasText: "模型设置" }).click();
   await see("模型与 API");
   await size(390, "model");
+  if (process.env.LIVE_NEWS === "1") {
+    assert.equal((await json("model")).api_key_set, false);
+    await size(1360, "model");
+    await nav("今天");
+    await testNews();
+  }
   assert.deepEqual(errors, []);
   console.log(
     "PASS: three roles, drafts, scheduling, versions, approval, failure states, backups and responsive layouts",
@@ -235,4 +242,58 @@ try {
   throw e;
 } finally {
   await b.close();
+}
+
+async function testNews() {
+  p.setDefaultTimeout(75000);
+  const before = (await json("runs")).length;
+  await click("创建简报");
+  await p
+    .getByLabel("简报需求")
+    .fill("工作日早上8：30汇报人工智能领域热门新闻");
+  await click("生成草稿");
+  await click("联网采集");
+  assert.equal(await p.getByLabel("搜索关键词").inputValue(), "人工智能");
+  const time = await p.getByLabel("执行时间").inputValue();
+  assert.equal(time, "08:30");
+  await size(390, "live config");
+  await shot("news-mobile");
+  await size(1360, "live config");
+  await shot("news-config");
+  await click("保存并预览");
+  await see("试运行预览");
+  await idle();
+  const digest = p.locator(".digest-reader").first();
+  await digest.waitFor({ timeout: 4000 });
+  const links = await digest
+    .locator("a")
+    .evaluateAll((links) => links.map((a) => a.href));
+  console.log(
+    "news",
+    links.map((a) => new URL(a).hostname),
+  );
+  assert.ok(links.length > 0 && links.length <= 5);
+  assert.equal(new Set(links).size, links.length);
+  assert.ok(
+    links.every((a) => a.startsWith("https://") && !a.includes("example.com")),
+  );
+  assert.equal((await json("runs")).length, before);
+  assert.ok((await digest.innerText()).includes("未配置 API Key"));
+  await digest.scrollIntoViewIfNeeded();
+  await shot("news-preview");
+  if (process.env.SHOTS)
+    await digest.screenshot({ path: process.env.SHOTS + "/detail-news.png" });
+  await size(390, "live preview");
+  await digest.scrollIntoViewIfNeeded();
+  await shot("news-brief-mobile");
+  await size(1360, "live preview");
+  await publish();
+  await idle();
+  await click("前往审批");
+  await see("简报预览");
+  assert.equal((await json("runs")).length, before + 1);
+  assert.ok((await p.locator(".digest-reader .news-link").count()) > 0);
+  await shot("news-record");
+  assert.deepEqual(errors, []);
+  console.log("PASS: live feeds, isolated test, citations and approval");
 }

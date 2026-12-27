@@ -1,3 +1,4 @@
+import { DigestPreview } from "./DigestPreview";
 import { useEffect, useState } from "react";
 import {
   Inbox,
@@ -75,24 +76,6 @@ function policyText(reason: string) {
         "L2 owner-only auto-delivery",
         "L2 已通过检查，仅向本人自动投递",
       ) || "未提供策略说明"
-  );
-}
-function Preview({ text }: { text: string }) {
-  return (
-    <div className="preview">
-      {text.split("\n").map((line, i) => {
-        if (line.startsWith("# ")) return <h3 key={i}>{line.slice(2)}</h3>;
-        if (line.startsWith("## "))
-          return <strong key={i}>{line.slice(3)}</strong>;
-        if (line.startsWith("- ") || line.startsWith("* "))
-          return (
-            <div className="preview-item" key={i}>
-              • {line.slice(2)}
-            </div>
-          );
-        return <div key={i}>{line || "\u00A0"}</div>;
-      })}
-    </div>
   );
 }
 function Diff({ diff }: { diff: Trace["diff"] }) {
@@ -683,7 +666,7 @@ export default function Records({
                             />
                           )}
                         </div>
-                        <Preview text={a.preview || "暂无预览"} />
+                        <DigestPreview text={a.preview || "暂无预览"} />
                       </div>
                     ) : (
                       <Diff diff={trace.diff} />

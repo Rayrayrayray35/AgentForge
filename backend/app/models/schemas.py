@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 from enum import Enum
-from typing import Any
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field, computed_field
 
@@ -40,6 +40,11 @@ class SpecDraft(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     prompt: str = Field(min_length=1, max_length=500)
     schedule: str = Field(default="0 8 * * *", description="Five-field Cron expression in UTC")
+    news_mode: Literal["offline", "online"] = "offline"
+    news_query: str = Field(default="", max_length=80)
+    news_days: Literal[1, 3, 7, 30] = 7
+    news_limit: int = Field(default=5, ge=1, le=8)
+    use_ai: bool = True
     tools: list[ToolName] = Field(default_factory=list)
     autonomy_level: int = Field(default=1, ge=0, le=2)
     owner_id: str = "owner"

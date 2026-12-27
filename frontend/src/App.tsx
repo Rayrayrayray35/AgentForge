@@ -721,7 +721,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           </div>
         )}
         <footer>
-          本机演示 · 模拟数据源和模拟投递。
+          本机工作区 · 按简报选择联网或离线，投递为模拟。
           {ws?.persistent ? "记录保存在本机。" : "临时会话重启后清空。"}
           定时任务仅在程序开启期间运行。
         </footer>

@@ -1,5 +1,5 @@
 from app.models.schemas import SpecDraft, ToolName, ValidationResult
-from app.services.policy import MAX_RUN_COST_USD
+from app.services.policy import MAX_RUN_COST_USD, detect_pii
 from app.services.scheduler import parse_cron
 from app.tools.catalogue import TOOL_CATALOGUE
 from app.tools.gateway import TOOL_COSTS_USD
@@ -19,6 +19,13 @@ class SpecValidator:
             errors["tools"] = "tools 存在未授权工具"
         elif not set(spec.tools).difference({ToolName.SEND_DIGEST, ToolName.DIFF_SNAPSHOT}):
             errors["tools"] = "tools 至少需要一种信息来源"
+        if spec.news_mode == "online":
+            if not spec.news_query.strip() or detect_pii(spec.news_query) or "://" in spec.news_query:
+                errors["news_query"] = "请填写公开的新闻关键词，避免网址、邮箱或电话号码"
+            if not {ToolName.SEARCH_WEB, ToolName.READ_FEED}.intersection(spec.tools):
+                errors["tools"] = "联网模式至少需要网页搜索或订阅源读取"
+            if ToolName.PARSE_DOCUMENT in spec.tools:
+                errors["tools"] = "联网新闻模式不支持模拟文档，请取消文档解析"
         if not 0 <= spec.autonomy_level <= 2:
             errors["autonomy_level"] = "autonomy_level 只能是 0、1 或 2"
         try:

@@ -79,11 +79,11 @@ def draft_spec(payload: dict[str, str]) -> SpecDraft:
         raise HTTPException(422, "prompt 请输入 1 到 500 个字符")
     try:
         config = get_runtime().model_config
-        if config.get("api_key"):
+        if payload.get("news_mode") == "online" and config.get("api_key"):
             builder = BuilderAgent(provider=ModelDraftProvider(ModelClient(config)))
         else:
             builder = _builder
-        return builder.draft(text)
+        return builder.draft(text, beijing=payload.get("timezone") == "Asia/Shanghai")
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 
@@ -154,7 +154,10 @@ def dry_run(spec_id: str, version: int) -> dict:
         raise HTTPException(409, "请先校验版本")
     # Isolated stores and explicit L1 ensure no delivery or production state change.
     preview = spec.model_copy(update={"autonomy_level": 1}, deep=True)
-    result = Runtime().orchestrator.run(preview, version)
+    current = get_runtime()
+    isolated = Runtime(allowed_domains=current.allowed_domains, blocked_domains=current.blocked_domains)
+    isolated.orchestrator.model_config = dict(current.model_config)
+    result = isolated.orchestrator.run(preview, version)
     return {
         "preview": result["digest_preview"],
         "error": result["error"],

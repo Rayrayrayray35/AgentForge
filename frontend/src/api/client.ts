@@ -13,6 +13,11 @@ export interface Draft {
   schedule: string;
   owner_id: string;
   autonomy_level: number;
+  news_mode: "offline" | "online";
+  news_query: string;
+  news_days: number;
+  news_limit: number;
+  use_ai: boolean;
   tools: Tool[];
 }
 export interface Spec extends Draft {
@@ -134,7 +139,9 @@ async function request<T>(
   const verb = method ?? (body ? "POST" : "GET");
   const response = await fetch("/api/" + path, {
     method: verb,
-    signal: AbortSignal.timeout(path === "runs" && body ? 190000 : 30000),
+    signal: AbortSignal.timeout(
+      (path === "runs" && body) || path.includes("/dry-run") ? 190000 : 30000,
+    ),
     headers: {
       ...(body ? { "Content-Type": "application/json" } : {}),
       ...authHeaders(),
@@ -290,7 +297,12 @@ export const api = {
     ),
   specs: () => request<Spec[]>("specs"),
   versions: (id: string) => request<Spec[]>("specs/" + id + "/versions"),
-  draft: (prompt: string) => request<Draft>("specs/draft", { prompt }),
+  draft: (prompt: string) =>
+    request<Draft>("specs/draft", {
+      prompt,
+      news_mode: "offline",
+      timezone: "Asia/Shanghai",
+    }),
   save: (draft: Draft, id?: string, version?: number) =>
     request<Spec>(
       id ? "specs/" + id + "/revisions?version=" + version : "specs",

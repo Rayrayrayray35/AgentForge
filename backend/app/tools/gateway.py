@@ -24,7 +24,8 @@ from app.tools.errors import (
     ToolTimeoutError,
     ToolValidationError,
 )
-from app.tools.ssrf import SSRFGuard
+from app.tools.news import FEEDS, NewsCollector
+from app.tools.ssrf import SSRFGuard, validate_link
 
 Handler = Callable[[dict[str, Any]], Any]
 
@@ -156,6 +157,7 @@ class ToolGateway:
         cost_ledger: Any | None = None,
         now: Callable[[], datetime] | None = None,
     ) -> None:
+        self._builtin_only = ssrf_guard is None and resolver is None and not handlers
         self.ssrf_guard = ssrf_guard or SSRFGuard(
             resolver=resolver,
             allowed_domains=allowed_domains,
@@ -414,6 +416,7 @@ class ToolGateway:
         policy_decision: Any = None,
         spec_version: int | None = None,
         approval_consumed: bool = False,
+        news: NewsCollector | None = None,
     ) -> dict[str, Any]:
         try:
             resolved = tool if isinstance(tool, ToolName) else ToolName(str(tool))
@@ -435,14 +438,37 @@ class ToolGateway:
 
         slot_acquired = False
         try:
-            validated = self._validate(resolved, args)
-            if resolved in (ToolName.FETCH_PAGE, ToolName.READ_FEED):
-                self._validate_network(
-                    validated,
-                    allowed_domains=allowed_domains,
-                    blocked_domains=blocked_domains,
-                )
+            handler = self._handlers[resolved]
+            if news and resolved == ToolName.READ_FEED:
+                _ensure_known_args(args, {"urls", "limit"}, resolved)
+                urls = args.get("urls")
+                if not isinstance(urls, list) or not urls or len(urls) > len(FEEDS):
+                    raise ToolValidationError("invalid feed list")
+                for url in urls:
+                    if url not in FEEDS.values():
+                        raise ToolSecurityError("unknown feed")
+                    validate_link(url, allowed_domains=allowed_domains, blocked_domains=blocked_domains)
+                validated = {"urls": urls, "limit": _optional_int(
+                    args, "limit", minimum=1, maximum=20, default=5)}
+                handler = news.feed
+            else:
+                validated = self._validate(resolved, args)
+            if news and resolved == ToolName.FETCH_PAGE:
+                validate_link(validated["url"], allowed_domains=allowed_domains, blocked_domains=blocked_domains)
+                handler = news.fetch
+            elif not news and resolved in (ToolName.FETCH_PAGE, ToolName.READ_FEED):
+                if self._builtin_only:
+                    # The built-in simulator never makes a request, even for DNS.
+                    validate_link(validated["url"],
+                                  allowed_domains=self.allowed_domains if allowed_domains is None else allowed_domains,
+                                  blocked_domains=self.blocked_domains if blocked_domains is None else blocked_domains)
+                else:
+                    self._validate_network(
+                        validated, allowed_domains=allowed_domains, blocked_domains=blocked_domains,
+                    )
             elif resolved == ToolName.SEARCH_WEB:
+                if news:
+                    handler = news.search
                 validated["domains"] = self._validate_search_domains(
                     validated["domains"],
                     allowed_domains=allowed_domains,
@@ -460,7 +486,7 @@ class ToolGateway:
             self._check_budget(bucket, resolved)
             slot_acquired = True
             self.rate_limiter.check(resolved.value)
-            observation = self._run_handler(self._handlers[resolved], validated)
+            observation = self._run_handler(handler, validated)
             latency_ms = int((time.perf_counter() - started) * 1000)
             cost = TOOL_COSTS_USD[resolved]
             result = {

@@ -7,6 +7,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+from app.tools.ssrf import NoRedirect
+
 
 class ModelAPIError(ValueError):
     """A model provider call failed; callers may fall back to deterministic mode."""
@@ -41,7 +43,7 @@ class ModelClient:
     ) -> None:
         self.config = config
         self.timeout = timeout
-        self._opener = opener or urllib.request.urlopen
+        self._opener = opener or urllib.request.build_opener(NoRedirect()).open
 
     @property
     def endpoint(self) -> str:
@@ -86,14 +88,13 @@ class ModelClient:
         )
         try:
             with self._opener(request, timeout=self.timeout) as response:
-                raw_bytes = response.read()
+                raw_bytes = response.read(1_000_001)
+                if len(raw_bytes) > 1_000_000:
+                    raise ModelAPIError("模型返回过大", category="parse")
         except urllib.error.HTTPError as exc:
-            try:
-                body = exc.read().decode("utf-8", errors="replace")[:500]
-            except Exception:  # noqa: BLE001 - error body is best-effort
-                body = ""
+            exc.close()
             raise ModelAPIError(
-                f"模型 API 返回 HTTP {exc.code}: {body or exc.reason}",
+                f"模型 API 返回 HTTP {exc.code}",
                 category="http",
                 status_code=exc.code,
             ) from exc

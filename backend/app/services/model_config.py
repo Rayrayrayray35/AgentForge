@@ -76,13 +76,13 @@ MODEL_USES: list[dict[str, Any]] = [
         "use": "builder.draft",
         "label": "Builder 草稿生成",
         "allowed": True,
-        "note": "当前使用确定性 fallback；接入 provider 后可改为模型生成。",
+        "note": "桌面版默认在本地生成草稿。接口显式指定联网后才会向模型提交需求。",
     },
     {
         "use": "digest.synthesis",
         "label": "简报摘要生成",
         "allowed": True,
-        "note": "模型 API 的合理用途；当前原型仍使用模板合成。",
+        "note": "联网模式可根据采集材料生成中文导读和逐条摘要，失败时显示原文摘录。",
     },
 ]
 
