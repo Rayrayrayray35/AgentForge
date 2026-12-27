@@ -47,7 +47,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   const notify = useCallback<Notify>(
     (message, tone = "info") => {
       const id = ++next.current;
-      setItems((list) => [...list.slice(-3), { id, message, tone }]);
+      setItems([{ id, message, tone }]);
       const timer = window.setTimeout(
         () => dismiss(id),
         tone === "error" ? 5200 : 3400,

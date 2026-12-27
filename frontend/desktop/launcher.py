@@ -1,6 +1,7 @@
 """Serve the compiled Studio and the repository API in one local process."""
 import argparse
 import json
+import os
 import sys
 import threading
 import time
@@ -31,6 +32,7 @@ def open_browser(url):
 
 
 if __name__ == "__main__":
+    os.environ.setdefault("AGENTFORGE_REQUIRE_AUTH", "1")
     parser = argparse.ArgumentParser()
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--port", type=int, default=8765)

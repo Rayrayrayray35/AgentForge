@@ -43,7 +43,65 @@ const categoryLabels: Record<string, string> = {
   other: "其他",
 };
 
-export default function SystemCenter({ act, user }: { act: Act; user: User }) {
+import type { Run } from "./api/client";
+function WeekTrend({ runs }: { runs: Run[] }) {
+  const date = new Date();
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const key = new Date(
+      date.getTime() - (6 - i) * 86400000,
+    ).toLocaleDateString("sv-SE", { timeZone: "Asia/Shanghai" });
+    return { key, total: 0, failed: 0, cost: 0 };
+  });
+  for (const r of runs) {
+    const start = r.started_at || r.scheduled_at;
+    if (!start) continue;
+    const key = new Date(start).toLocaleDateString("sv-SE", {
+      timeZone: "Asia/Shanghai",
+    });
+    const d = days.find((d) => d.key === key);
+    if (d) {
+      d.total++;
+      d.cost += r.cost_usd;
+      if (["failed", "delivery_failed"].includes(r.state)) d.failed++;
+    }
+  }
+  const max = Math.max(1, ...days.map((d) => d.total));
+  return (
+    <section className="card week-trend">
+      <h2>近七天运行趋势</h2>
+      <small>
+        北京时间 · 共 {days.reduce((n, d) => n + d.total, 0)} 次运行，失败{" "}
+        {days.reduce((n, d) => n + d.failed, 0)} 次 · 模拟费用 $
+        {days.reduce((n, d) => n + d.cost, 0).toFixed(4)}
+      </small>
+      <div>
+        {days.map((d) => (
+          <span
+            key={d.key}
+            title={
+              d.key + " · 失败 " + d.failed + " 次 · $" + d.cost.toFixed(4)
+            }
+          >
+            {d.total}
+            <i style={{ height: 2 + (48 * d.total) / max }} />
+            <small>{d.key.slice(5)}</small>
+          </span>
+        ))}
+      </div>
+    </section>
+  );
+}
+export default function SystemCenter({
+  act,
+  user,
+  runs,
+  refresh,
+}: {
+  act: Act;
+  user: User;
+  runs: Run[];
+  refresh: () => Promise<void>;
+}) {
   const confirm = useConfirm();
   const toast = useToast();
   const [overview, setOverview] = useState<SystemOverview>();
@@ -103,7 +161,7 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
   async function restore(name: string) {
     const ok = await confirm({
       title: "恢复备份？",
-      message: `恢复「${name}」会覆盖当前数据库状态并重新加载运行状态，此操作不可撤销。`,
+      message: `恢复「${name}」会覆盖当前数据库状态并重新加载运行状态，操作前会自动备份当前数据。`,
       confirmLabel: "恢复备份",
       tone: "danger",
     });
@@ -117,6 +175,7 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
   function retry(runId: string) {
     void act("重新执行", async () => {
       const run = await api.retryRun(runId);
+      await refresh();
       await load();
       toast("已创建重试运行：" + run.id.slice(0, 8), "success");
     });
@@ -192,10 +251,11 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
             <Activity />
           </span>
           <div className="stat-body">
-            <small>任务成功率</small>
+            <small>已结束任务投递率</small>
             <strong>{success}</strong>
             <span>
-              已投递 {overview.runs.delivered} · 失败 {overview.runs.failed}
+              模拟投递 {overview.runs.delivered} · 未投递 {overview.runs.failed}
+              （含拒绝或取消）
             </span>
           </div>
         </section>
@@ -214,6 +274,7 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
         </section>
       </div>
 
+      <WeekTrend runs={runs} />
       <div className="grid system-grid">
         <section className="card">
           <div className="spread">
@@ -283,9 +344,7 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
                   <button
                     disabled={!isAdmin}
                     onClick={() => void restore(item.name)}
-                    title={
-                      !isAdmin ? "仅系统管理员可恢复备份" : "恢复备份"
-                    }
+                    title={!isAdmin ? "仅系统管理员可恢复备份" : "恢复备份"}
                   >
                     <RotateCcw />
                     恢复
@@ -338,16 +397,12 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
                       </span>
                     </td>
                     <td>{item.error}</td>
-                    <td>
-                      {item.finished_at ? time(item.finished_at) : "—"}
-                    </td>
+                    <td>{item.finished_at ? time(item.finished_at) : "—"}</td>
                     <td>
                       {item.retryable ? (
                         <button
                           disabled={!canRetry}
-                          title={
-                            !canRetry ? "当前角色无重试权限" : undefined
-                          }
+                          title={!canRetry ? "当前角色无重试权限" : undefined}
                           onClick={() => retry(item.run_id)}
                         >
                           重试

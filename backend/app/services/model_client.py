@@ -3,8 +3,9 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
 
 
 class ModelAPIError(ValueError):
@@ -86,13 +87,11 @@ class ModelClient:
         try:
             with self._opener(request, timeout=self.timeout) as response:
                 raw_bytes = response.read()
-                status = getattr(response, "status", 200)
         except urllib.error.HTTPError as exc:
-            body = ""
             try:
                 body = exc.read().decode("utf-8", errors="replace")[:500]
             except Exception:  # noqa: BLE001 - error body is best-effort
-                pass
+                body = ""
             raise ModelAPIError(
                 f"模型 API 返回 HTTP {exc.code}: {body or exc.reason}",
                 category="http",

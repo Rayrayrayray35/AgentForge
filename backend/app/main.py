@@ -1,5 +1,6 @@
 import asyncio
 import logging
+import uuid
 from contextlib import asynccontextmanager
 from datetime import timedelta
 
@@ -85,6 +86,7 @@ async def lifespan(app):
 
 app = FastAPI(title="AgentForge API", version="0.2.0", lifespan=lifespan)
 app.state.store = None
+app.state.session_id = uuid.uuid4().hex
 app.state.scheduler_error = False
 app.state.last_auto_backup = None
 app.state.lock = asyncio.Lock()
@@ -136,6 +138,10 @@ class ScheduleSetting(BaseModel):
 def workspace():
     rt = get_runtime()
     return {
+        "workspace_id": (
+            uuid.uuid5(uuid.NAMESPACE_URL, app.state.store.path.resolve().as_uri()).hex
+            if app.state.store else app.state.session_id
+        ),
         "persistent": app.state.store is not None,
         "scheduled": rt.schedule_enabled,
         "scheduler_error": app.state.scheduler_error,

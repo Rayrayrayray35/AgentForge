@@ -10,7 +10,7 @@ export const labels: Record<string, string> = {
   awaiting_approval: "待审批",
   pending: "待审批",
   approved: "已批准",
-  delivered: "已投递",
+  delivered: "已模拟投递",
   rejected: "已拒绝",
   expired: "已过期",
   invalid: "已失效",

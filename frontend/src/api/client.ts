@@ -96,7 +96,12 @@ export interface ModelConfig {
   providers: Record<string, ModelProviderInfo>;
   compatibility: {
     tools: ToolCompatibility[];
-    model_uses: { use: string; label: string; allowed: boolean; note: string }[];
+    model_uses: {
+      use: string;
+      label: string;
+      allowed: boolean;
+      note: string;
+    }[];
   };
 }
 const errors: Record<number, string> = {
@@ -121,7 +126,11 @@ export class ApiError extends Error {
     );
   }
 }
-async function request<T>(path: string, body?: object, method?: "GET" | "POST" | "PUT"): Promise<T> {
+async function request<T>(
+  path: string,
+  body?: object,
+  method?: "GET" | "POST" | "PUT",
+): Promise<T> {
   const verb = method ?? (body ? "POST" : "GET");
   const response = await fetch("/api/" + path, {
     method: verb,
@@ -153,10 +162,15 @@ export function explain(error: unknown) {
 }
 
 export async function downloadExport() {
-  const response = await fetch("/api/system/export", { headers: authHeaders() });
+  const response = await fetch("/api/system/export", {
+    headers: authHeaders(),
+  });
   if (!response.ok) {
     const data = await response.json().catch(() => null);
-    throw new ApiError(response.status, data?.detail ? [String(data.detail)] : []);
+    throw new ApiError(
+      response.status,
+      data?.detail ? [String(data.detail)] : [],
+    );
   }
   const blob = await response.blob();
   const url = URL.createObjectURL(blob);
@@ -167,6 +181,7 @@ export async function downloadExport() {
   URL.revokeObjectURL(url);
 }
 export interface Workspace {
+  workspace_id: string;
   persistent: boolean;
   scheduled: boolean;
   scheduler_error: boolean;
@@ -210,7 +225,12 @@ export interface BackupInfo {
 }
 export interface SystemOverview {
   generated_at: string;
-  database: { status: string; path: string; size_bytes: number; error?: string };
+  database: {
+    status: string;
+    path: string;
+    size_bytes: number;
+    error?: string;
+  };
   scheduler: {
     enabled: boolean;
     last_tick: string | null;
@@ -285,11 +305,15 @@ export const api = {
     }>("specs/" + id + "/validate?version=" + version, {}),
   publish: (s: Spec) =>
     request<Spec>("specs/" + s.id + "/publish?version=" + s.version, {}),
-  run: (s: Spec) =>
+  schedulePreview: (cron: string) =>
+    request<{ times: string[] }>(
+      "system/schedule-preview?cron=" + encodeURIComponent(cron),
+    ),
+  run: (s: Spec, key: string) =>
     request<Run>("runs", {
       spec_id: s.id,
       spec_version: s.version,
-      idempotency_key: crypto.randomUUID(),
+      idempotency_key: key,
     }),
   runs: () => request<Run[]>("runs"),
   trace: (id: string) => request<Trace>("runs/" + id + "/trace"),

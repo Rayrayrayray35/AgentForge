@@ -64,7 +64,7 @@ export default function ModelConfig({ act }: Props) {
       };
       const updated = await api.saveModel(payload);
       apply(updated);
-      setSaved("已保存到本地 SQLite；API Key 不会在接口响应中回显。");
+      setSaved("配置已保存到本机。");
       toast("模型配置已保存", "success");
     });
   }
@@ -85,7 +85,8 @@ export default function ModelConfig({ act }: Props) {
             <h1>模型设置</h1>
             <p>
               选择 DeepSeek 或通义千问，填写模型、版本和 API
-              配置。保存后，生成草稿与摘要时会尝试调用该 API；失败时自动回退到确定性/模板模式。
+              配置。保存后，生成草稿与摘要时会尝试调用该
+              API；失败时自动回退到确定性/模板模式。
             </p>
           </div>
         </div>
@@ -109,7 +110,8 @@ export default function ModelConfig({ act }: Props) {
           <h1>模型设置</h1>
           <p>
             选择 DeepSeek 或通义千问，填写模型、版本和 API
-            配置。保存后，生成草稿与摘要时会尝试调用该 API；失败时自动回退到确定性/模板模式。
+            配置。保存后，生成草稿与摘要时会尝试调用该
+            API；失败时自动回退到确定性/模板模式。
           </p>
         </div>
       </div>
@@ -122,13 +124,22 @@ export default function ModelConfig({ act }: Props) {
               模型与 API
             </h2>
             <div className="row">
-              {dirty && <span className="badge amber">有未保存修改</span>}
+              {dirty && (
+                <span data-model-dirty="true" className="badge amber">
+                  有未保存修改
+                </span>
+              )}
               <span
                 className={
-                  "badge " + (config.api_key_set ? "green" : "amber")
+                  "badge " +
+                  (provider === config.provider && config.api_key_set
+                    ? "green"
+                    : "amber")
                 }
               >
-                {config.api_key_set ? "API Key 已保存" : "API Key 未设置"}
+                {provider === config.provider && config.api_key_set
+                  ? "API Key 已保存"
+                  : "API Key 未设置"}
               </span>
             </div>
           </div>
@@ -197,7 +208,7 @@ export default function ModelConfig({ act }: Props) {
                     setSaved("");
                   }}
                   placeholder={
-                    config.api_key_set
+                    provider === config.provider && config.api_key_set
                       ? `已保存：${config.api_key_masked}（留空保持不变）`
                       : "请输入 API Key"
                   }
@@ -214,7 +225,7 @@ export default function ModelConfig({ act }: Props) {
                 </button>
               </div>
               <small className="field-hint">
-                API Key 仅保存在本机 SQLite，不会在接口响应中回显。
+                密钥会以明文保存在本机数据库和备份中，请勿填写生产密钥。
               </small>
             </div>
           </div>
@@ -226,8 +237,7 @@ export default function ModelConfig({ act }: Props) {
           )}
           <div className="actions row">
             <span className="action-status">
-              当前：{info?.label} · {model || "未填写模型"} · v
-              {version || "?"}
+              当前：{info?.label} · {model || "未填写模型"} · v{version || "?"}
             </span>
             <button
               className="primary"

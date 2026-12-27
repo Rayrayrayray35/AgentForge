@@ -114,6 +114,8 @@ def schedule_for(text: str) -> str:
                 if day.isdigit():
                     if int(day) == 1:
                         raise ValueError("每月1日北京时间凌晨会跨月，请改用 08:00 或之后")
+                    if int(day) > 28:
+                        raise ValueError("月末凌晨跨日后可能在短月误执行，请改用北京时间 08:00 或之后")
                     day = str(int(day) - 1)
             else:
                 day = "0-4" if day == "1-5" else str(int(day) - 1) if day.isdigit() else day

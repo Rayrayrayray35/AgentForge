@@ -15,7 +15,8 @@
 | GET /runs，GET /runs/{id}，GET /runs/{id}/trace | 运行列表、详情、按 trace_id 关联的工具调用、决策、审批、成本明细、投递、审计与快照变化。 |
 | GET /approvals | 读取审批。单条审批包含 run_id、preview、recipient、policy_reason、content_hash、expires_at、used_at 和 status。运行时独占创建权限。 |
 | POST /approvals/{id}/approve 或 /reject | 仅处理有效待审批。批准后重读运行状态判断结果。归档、已使用、已拒绝、已过期或凭据不一致均不允许再投递。 |
-| GET /workspace，POST /workspace/schedule | 前者返回 persistent、scheduled、scheduler_error 和 UTC 月账本，后者传入布尔字段 enabled。开关覆盖当前所有已发布简报。 |
+| GET /system/schedule-preview?cron=… | 登录后可读。按现有调度器的 UTC 五段 Cron 计算接下来三次执行时间，返回 times 数组，无效或不存在的日期返回 422，不创建任务。 |
+| GET /workspace，POST /workspace/schedule | 前者返回 workspace_id、persistent、scheduled、scheduler_error 和 UTC 月账本，后者传入布尔字段 enabled。开关覆盖当前所有已发布简报。 |
 | GET /model，PUT /model | 读取/更新模型配置：provider（deepseek / qwen）、model、version、base_url、api_key。响应只返回 api_key_set / api_key_masked；同时返回六工具与模型 API 的兼容性矩阵。保存 Key 后，Builder 草稿与摘要生成会调用对应的 OpenAI-compatible `/chat/completions` 接口；未配置或调用失败时回退到确定性/模板模式。 |
 | POST /auth/login，GET /auth/me，POST /auth/logout | 本地演示账号登录、当前用户、退出；角色为 owner / approver / admin。 |
 | GET /auth/users | 返回角色权限与演示账号列表（不含密码）。 |
