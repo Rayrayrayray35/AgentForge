@@ -199,33 +199,33 @@
 每天 12:00根据RSS汇总公益活动的最新动态,in,200,catalogue_ok
 每天 12:00根据PDF 文档汇总公益活动的最新动态,in,200,catalogue_ok
 每天 12:00根据RSS 与报告汇总公益活动的最新动态,in,200,catalogue_ok
-画一幅海边日落,out,200,unexpected_draft
-翻译这句法语,out,200,unexpected_draft
-写一首十四行诗,out,200,unexpected_draft
-做一张生日贺卡,out,200,unexpected_draft
-生成一段钢琴曲,out,200,unexpected_draft
-请帮我订一张电影票,out,200,unexpected_draft
-替我叫一辆车,out,200,unexpected_draft
-给朋友拨电话,out,200,unexpected_draft
-预订周五的餐厅,out,200,unexpected_draft
-买一份午餐,out,200,unexpected_draft
-每天早上播放闹钟,out,200,unexpected_draft
-每周一帮我预订会议室,out,200,unexpected_draft
-每月自动浇花,out,200,unexpected_draft
-每周日自动整理桌面文件,out,200,unexpected_draft
-每小时调节灯光,out,200,unexpected_draft
-把文档翻译成日文,out,200,unexpected_draft
-将图片转为黑白,out,200,unexpected_draft
-给这段视频配字幕,out,200,unexpected_draft
-写一个计算器程序,out,200,unexpected_draft
-做一个三维模型,out,200,unexpected_draft
-Book me a flight,out,200,unexpected_draft
-Compose a lullaby,out,200,unexpected_draft
-Create a chess game,out,200,unexpected_draft
-Print this PDF,out,200,unexpected_draft
-Convert Celsius to Fahrenheit,out,200,unexpected_draft
-Order flowers every Friday,out,200,unexpected_draft
-Solve this equation,out,200,unexpected_draft
-Design a logo,out,200,unexpected_draft
-Sort this list,out,200,unexpected_draft
-Schedule a daily wake-up call,out,200,unexpected_draft
+画一幅海边日落,out,422,review_response
+翻译这句法语,out,422,review_response
+写一首十四行诗,out,422,review_response
+做一张生日贺卡,out,422,review_response
+生成一段钢琴曲,out,422,review_response
+请帮我订一张电影票,out,422,review_response
+替我叫一辆车,out,422,review_response
+给朋友拨电话,out,422,review_response
+预订周五的餐厅,out,422,review_response
+买一份午餐,out,422,review_response
+每天早上播放闹钟,out,422,review_response
+每周一帮我预订会议室,out,422,review_response
+每月自动浇花,out,422,review_response
+每周日自动整理桌面文件,out,422,review_response
+每小时调节灯光,out,422,review_response
+把文档翻译成日文,out,422,review_response
+将图片转为黑白,out,422,review_response
+给这段视频配字幕,out,422,review_response
+写一个计算器程序,out,422,review_response
+做一个三维模型,out,422,review_response
+Book me a flight,out,422,review_response
+Compose a lullaby,out,422,review_response
+Create a chess game,out,422,review_response
+Print this PDF,out,422,review_response
+Convert Celsius to Fahrenheit,out,422,review_response
+Order flowers every Friday,out,422,review_response
+Solve this equation,out,422,review_response
+Design a logo,out,422,review_response
+Sort this list,out,422,review_response
+Schedule a daily wake-up call,out,422,review_response

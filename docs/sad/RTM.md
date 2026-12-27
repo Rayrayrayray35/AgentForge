@@ -1,5 +1,7 @@
 # 功能需求追踪矩阵
 
+> **历史基线（2026-12-23 / 531d457）**：FR-01 缺失、FR-06 范围拒绝 0/30 等结论已被后续提交更新；最新状态见 [POC Evaluation](../final/POC_EVALUATION.md)、[Prototype](../final/PROTOTYPE.md) 和刷新后的 `evidence/scope.csv`。
+
 [返回验收索引](README.md) · [原始 SDD 附录 B](../reference/AgentForge_SDD_PartII.docx) · [测试结果](TEST.md) · [测试明细](evidence/tests.csv) · [用户任务](uat/README.md)
 
 以 0.2.0 的单机行为判断。**已验证**表示本行核心行为有本机测试证据，**部分**表示仅覆盖部分路径或缺正式验收，**缺失**表示核心能力尚未提供。测试名指向测试文件；相关防护测试仅能解释已有边界。M 编号沿用 SDD，链接指向本次重绘的对应视图。缺失项标注最近的设计位置，破折号表示没有对应实现或测试。

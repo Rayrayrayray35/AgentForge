@@ -1,5 +1,7 @@
 # AgentForge 前端使用与验收
 
+> **当前本地部署（2026-12-28）**：桌面 `启动AgentForge.cmd` 启动最新工作区项目，地址为 `http://127.0.0.1:8865`，需要先登录（`owner/owner123`、`approver/approver123`、`admin/admin123`）；登录后包含模型设置与系统中心。以下步骤保留最初前端演示记录，最新操作以 [Prototype](../final/PROTOTYPE.md) 为准。
+
 丁子峻 · 2454357 · [任务 #3](https://github.com/Rayrayrayray35/AgentForge/issues/3)
 
 ## 演示步骤

@@ -106,3 +106,5 @@ docker compose up -d
 - 设计摘要：`docs/design-baseline.md`
 - 架构与组件：`docs/architecture.md`
 - 分工与里程碑：`docs/team-plan.md`
+- **Part III 最终材料（Assignment 3）**：`docs/final/README.md`
+  - Summary、Refined Design、Prototype/PoC、PoC Evaluation、Production Progress、Agentic Development、Open Issues/Risks、AI Tools Reflection、Contributions

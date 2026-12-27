@@ -1,5 +1,7 @@
 # 测试报告 · AgentForge 0.2.0
 
+> **历史基线（2026-12-23 / 531d457）**：本文中的 93 项测试和 D1 范围拒绝 0/30 是过程快照。后续提交已将范围守卫修复为 230 probes / 0 unexpected drafts，并增加角色、系统中心、备份等功能；最新结果见 [POC Evaluation](../final/POC_EVALUATION.md) 与刷新后的 `evidence/`。
+
 [索引](README.md) · [RTM](RTM.md) · [非功能基线](NFR.md) · [真人验收](uat/README.md)
 
 **本地演示主路径通过，完整课程验收仍有阻塞项。** 测试基线为应用提交 [531d457](https://github.com/Rayrayrayray35/AgentForge/commit/531d457ac0e42f97e7407c3da690df491d4a0545)，日期 2026-12-23。Windows、Python 3.12、FastAPI 0.168.4、pytest 9.2.0、coverage 7.18.0、Ruff 0.17.8、Node 24.14.1、Vite 6.4.6、Chrome 158.0.8127.107。全部使用本地测试数据，未调用真实邮件或模型。

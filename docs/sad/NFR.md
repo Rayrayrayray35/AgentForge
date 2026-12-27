@@ -1,5 +1,7 @@
 # 非功能验收基线
 
+> **历史基线（2026-12-23 / 531d457）**：NFR-Acc2 的 0/30 范围结果已过时；当前 scope probe 为 230 probes / 0 unexpected drafts，最新证据与剩余风险见 [POC Evaluation](../final/POC_EVALUATION.md)、[Open Issues](../final/OPEN_ISSUES_RISKS.md)。
+
 [索引](README.md) · [功能追踪](RTM.md) · [实测报告](TEST.md) · [依据：SDD 表 15](../reference/AgentForge_SDD_PartII.docx)
 
 表中编号均含 NFR 前缀。仅将同一测量对象、样本和统计口径的证据用于达标判断。测试日期为 2026-12-23。

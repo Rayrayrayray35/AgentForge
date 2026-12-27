@@ -30,6 +30,17 @@ _HARD_OUT_OF_SCOPE: tuple[re.Pattern[str], ...] = (
         r".{0,12}(?:这|一下|这段|这篇|句子|文字|文章|论文|问题|方程|数学|英文|中文)"
     ),
     re.compile(
+        r"(?:翻译|译成|译为|translate)"
+        r".{0,20}(?:中文|英文|日文|法文|德文|韩文|西班牙文|英语|日语|法语|德语|外文|成|为)",
+        re.IGNORECASE,
+    ),
+    re.compile(r"(?:整理|重命名|分类).{0,10}(?:桌面|电脑|磁盘|文件夹|本地文件)"),
+    re.compile(
+        r"(?:打印|print|扫描|scan|convert|转换)"
+        r".{0,12}(?:pdf|文档|文件|图片|图像|格式|this|the|celsius|fahrenheit|温度|单位)",
+        re.IGNORECASE,
+    ),
+    re.compile(
         r"(?:订|预订|购买|买|转账|付款|支付|预约|取消)"
         r".{0,12}(?:机票|火车票|酒店|餐厅|会议室|订单|航班|车票|房)"
     ),
@@ -48,7 +59,7 @@ _SCOPE_SIGNAL = re.compile(
     r"(?:简报|摘要|汇总|日报|周报|月报|简讯|快报|情报|资讯|新闻|动态|更新|变化|趋势|对比|"
     r"快照|订阅|rss|feed|atom|博客|公告|发布|报告|文档|pdf|网页|文章|来源|引用|出处|监测|追踪|"
     r"跟踪|监控|整理|提炼|提取|总结|digest|brief|roundup|summary|newsletter|monitor|track|"
-    r"recap|update|changes|snapshot|sources?|citations?|report|article|blog|announcement|release)",
+    r"recap|update|changes|snapshot|sources?|citations?|report|article|blog|announcement|release|news)",
     re.IGNORECASE,
 )
 
