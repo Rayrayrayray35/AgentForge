@@ -5,7 +5,6 @@ from typing import ClassVar, Protocol
 
 from app.models.schemas import SpecDraft, ToolName
 
-
 OUT_OF_SCOPE_MESSAGE = (
     "AgentForge 只支持周期性信息简报类任务，例如汇总新闻、RSS、报告或文档更新并生成简报；"
     "代码、创作、翻译、交易、出行预订或闲聊类请求不在支持范围内。"

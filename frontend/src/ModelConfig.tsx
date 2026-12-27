@@ -1,13 +1,22 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, Cpu, Save } from "lucide-react";
+import {
+  AlertTriangle,
+  CheckCircle2,
+  Cpu,
+  Eye,
+  EyeOff,
+  Save,
+} from "lucide-react";
 import { api, type ModelConfig as ModelConfigData } from "./api/client";
 import type { Act } from "./shared";
+import { Skeleton, useToast } from "./ui";
 
 interface Props {
   act: Act;
 }
 
 export default function ModelConfig({ act }: Props) {
+  const toast = useToast();
   const [config, setConfig] = useState<ModelConfigData>();
   const [provider, setProvider] = useState("deepseek");
   const [model, setModel] = useState("");
@@ -15,6 +24,7 @@ export default function ModelConfig({ act }: Props) {
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [saved, setSaved] = useState("");
+  const [showKey, setShowKey] = useState(false);
 
   function apply(data: ModelConfigData) {
     setConfig(data);
@@ -55,10 +65,41 @@ export default function ModelConfig({ act }: Props) {
       const updated = await api.saveModel(payload);
       apply(updated);
       setSaved("已保存到本地 SQLite；API Key 不会在接口响应中回显。");
+      toast("模型配置已保存", "success");
     });
   }
 
-  if (!config) return null;
+  const dirty =
+    !!config &&
+    (provider !== config.provider ||
+      model.trim() !== config.model ||
+      version.trim() !== config.version ||
+      baseUrl.trim() !== config.base_url ||
+      apiKey.trim().length > 0);
+
+  if (!config) {
+    return (
+      <>
+        <div className="title">
+          <div>
+            <h1>模型设置</h1>
+            <p>
+              选择 DeepSeek 或通义千问，填写模型、版本和 API
+              配置。当前仅保存配置，不会自动发起外部模型请求。
+            </p>
+          </div>
+        </div>
+        <div className="grid model-config">
+          <section className="card form">
+            <Skeleton lines={6} />
+          </section>
+          <section className="card model-note">
+            <Skeleton lines={5} />
+          </section>
+        </div>
+      </>
+    );
+  }
   const info = config.providers[provider];
 
   return (
@@ -67,7 +108,8 @@ export default function ModelConfig({ act }: Props) {
         <div>
           <h1>模型设置</h1>
           <p>
-            选择 DeepSeek 或通义千问，填写模型、版本和 API 配置。当前仅保存配置，不会自动发起外部模型请求。
+            选择 DeepSeek 或通义千问，填写模型、版本和 API
+            配置。当前仅保存配置，不会自动发起外部模型请求。
           </p>
         </div>
       </div>
@@ -79,14 +121,24 @@ export default function ModelConfig({ act }: Props) {
               <Cpu />
               模型与 API
             </h2>
-            <span className={"badge " + (config.api_key_set ? "green" : "amber")}>
-              {config.api_key_set ? "API Key 已保存" : "API Key 未设置"}
-            </span>
+            <div className="row">
+              {dirty && <span className="badge amber">有未保存修改</span>}
+              <span
+                className={
+                  "badge " + (config.api_key_set ? "green" : "amber")
+                }
+              >
+                {config.api_key_set ? "API Key 已保存" : "API Key 未设置"}
+              </span>
+            </div>
           </div>
           <div className="fields">
             <label>
               模型提供方
-              <select value={provider} onChange={(e) => changeProvider(e.target.value)}>
+              <select
+                value={provider}
+                onChange={(e) => changeProvider(e.target.value)}
+              >
                 {Object.entries(config.providers).map(([key, item]) => (
                   <option key={key} value={key}>
                     {item.label}
@@ -99,7 +151,10 @@ export default function ModelConfig({ act }: Props) {
               <input
                 list="model-options"
                 value={model}
-                onChange={(e) => setModel(e.target.value)}
+                onChange={(e) => {
+                  setModel(e.target.value);
+                  setSaved("");
+                }}
                 placeholder="例如 deepseek-chat / qwen-plus"
               />
               <datalist id="model-options">
@@ -112,7 +167,10 @@ export default function ModelConfig({ act }: Props) {
               模型版本
               <input
                 value={version}
-                onChange={(e) => setVersion(e.target.value)}
+                onChange={(e) => {
+                  setVersion(e.target.value);
+                  setSaved("");
+                }}
                 placeholder="例如 latest / 2025-latest"
               />
             </label>
@@ -120,31 +178,62 @@ export default function ModelConfig({ act }: Props) {
               API 地址
               <input
                 value={baseUrl}
-                onChange={(e) => setBaseUrl(e.target.value)}
+                onChange={(e) => {
+                  setBaseUrl(e.target.value);
+                  setSaved("");
+                }}
                 placeholder={info?.default_base_url}
               />
             </label>
-            <label className="wide">
-              API Key
-              <input
-                type="password"
-                value={apiKey}
-                onChange={(e) => setApiKey(e.target.value)}
-                placeholder={
-                  config.api_key_set
-                    ? `已保存：${config.api_key_masked}（留空保持不变）`
-                    : "请输入 API Key"
-                }
-                autoComplete="off"
-              />
-            </label>
+            <div className="wide">
+              <label htmlFor="model-api-key">API Key</label>
+              <div className="secret-field">
+                <input
+                  id="model-api-key"
+                  type={showKey ? "text" : "password"}
+                  value={apiKey}
+                  onChange={(e) => {
+                    setApiKey(e.target.value);
+                    setSaved("");
+                  }}
+                  placeholder={
+                    config.api_key_set
+                      ? `已保存：${config.api_key_masked}（留空保持不变）`
+                      : "请输入 API Key"
+                  }
+                  autoComplete="off"
+                />
+                <button
+                  type="button"
+                  className="secret-toggle"
+                  aria-label={showKey ? "隐藏 API Key" : "显示 API Key"}
+                  title={showKey ? "隐藏 API Key" : "显示 API Key"}
+                  onClick={() => setShowKey((value) => !value)}
+                >
+                  {showKey ? <EyeOff /> : <Eye />}
+                </button>
+              </div>
+              <small className="field-hint">
+                API Key 仅保存在本机 SQLite，不会在接口响应中回显。
+              </small>
+            </div>
           </div>
-          {saved && <p className="success">{saved}</p>}
+          {saved && (
+            <p className="success" role="status">
+              <CheckCircle2 />
+              {saved}
+            </p>
+          )}
           <div className="actions row">
-            <span className="muted">
-              当前：{info?.label} · {model || "未填写模型"} · v{version || "?"}
+            <span className="action-status">
+              当前：{info?.label} · {model || "未填写模型"} · v
+              {version || "?"}
             </span>
-            <button className="primary" onClick={save} disabled={!model.trim() || !version.trim()}>
+            <button
+              className="primary"
+              onClick={save}
+              disabled={!model.trim() || !version.trim() || !dirty}
+            >
               <Save />
               保存模型配置
             </button>
@@ -157,8 +246,11 @@ export default function ModelConfig({ act }: Props) {
             六工具与模型 API 兼容性声明
           </h2>
           <p>
-            模型 API 只负责语言生成；下面六个工具是运行时适配器（搜索、抓取、读取、解析、对比、投递）。
-            当前它们<b>均不允许直接使用 DeepSeek 或通义千问的模型 API</b>，需要各自的服务/通道。
+            模型 API
+            只负责语言生成；下面六个工具是运行时适配器（搜索、抓取、读取、解析、对比、投递）。
+            当前它们
+            <b>均不允许直接使用 DeepSeek 或通义千问的模型 API</b>
+            ，需要各自的服务/通道。
           </p>
           <div className="matrix-wrap">
             <table className="matrix">

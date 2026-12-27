@@ -8,8 +8,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool
 
 from app.api.routes import approvals, auth, health, model, runs, specs, system
+from app.services.auth import (
+    auth_required,
+    dev_user,
+    has_permission,
+    permission_for,
+    user_for_token,
+)
 from app.services.budget import monthly
-from app.services.auth import auth_required, dev_user, has_permission, permission_for, user_for_token
 from app.services.clock import utcnow
 from app.services.runtime import get_runtime
 from app.services.storage import Store
@@ -87,21 +93,20 @@ app.state.lock = asyncio.Lock()
 @app.middleware("http")
 async def serialize_workspace(request: Request, call_next):
     path = request.url.path
-    if path.startswith("/api/"):
-        if path not in {"/api/auth/login", "/api/auth/users"}:
-            token = request.headers.get("X-Auth-Token")
-            user = user_for_token(token) if token else None
-            if user is None:
-                if auth_required() or token:
-                    return JSONResponse({"detail": "请先登录或重新登录"}, status_code=401)
-                user = dev_user()
-            request.state.user = user
-            permission = permission_for(request.method, path)
-            if not has_permission(user, permission):
-                return JSONResponse(
-                    {"detail": f"当前角色（{user.get('role_label', user.get('role'))}）无权执行此操作"},
-                    status_code=403,
-                )
+    if path.startswith("/api/") and path not in {"/api/auth/login", "/api/auth/users"}:
+        token = request.headers.get("X-Auth-Token")
+        user = user_for_token(token) if token else None
+        if user is None:
+            if auth_required() or token:
+                return JSONResponse({"detail": "请先登录或重新登录"}, status_code=401)
+            user = dev_user()
+        request.state.user = user
+        permission = permission_for(request.method, path)
+        if not has_permission(user, permission):
+            return JSONResponse(
+                {"detail": f"当前角色（{user.get('role_label', user.get('role'))}）无权执行此操作"},
+                status_code=403,
+            )
     if not path.startswith("/api/"):
         return await call_next(request)
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.headers.get("sec-fetch-site") == "cross-site":

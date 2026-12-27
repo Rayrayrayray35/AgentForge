@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useReducer, useState } from "react";
 import {
   Globe,
   FileText,
@@ -15,7 +15,7 @@ import {
   Plus,
   Save,
   Upload,
-  ChevronDown,
+  X,
 } from "lucide-react";
 import {
   api,
@@ -26,15 +26,50 @@ import {
   type Spec,
 } from "./api/client";
 import { StateBadge, type Act } from "./shared";
+import { CopyButton, useConfirm, useToast } from "./ui";
 
-const catalogue = {
-  search_web: [Globe, "网页搜索", "#426be5"],
-  fetch_page: [FileText, "页面抓取", "#7455d9"],
-  read_feed: [Rss, "订阅源读取", "#e58222"],
-  parse_document: [FileSearch, "文档解析", "#158b85"],
-  diff_snapshot: [GitCompareArrows, "快照对比", "#c24e99"],
-  send_digest: [Send, "简报投递", "#4f59d7"],
-} as const;
+const catalogue: Record<
+  Tool,
+  { icon: typeof Globe; title: string; tone: string; desc: string }
+> = {
+  search_web: {
+    icon: Globe,
+    title: "网页搜索",
+    tone: "#0a84ff",
+    desc: "检索公开网页并提取摘要与来源",
+  },
+  fetch_page: {
+    icon: FileText,
+    title: "页面抓取",
+    tone: "#5e5ce6",
+    desc: "读取指定页面的正文内容",
+  },
+  read_feed: {
+    icon: Rss,
+    title: "订阅源读取",
+    tone: "#ff9f0a",
+    desc: "拉取 RSS / Atom 订阅的最新条目",
+  },
+  parse_document: {
+    icon: FileSearch,
+    title: "文档解析",
+    tone: "#30b0c7",
+    desc: "解析 PDF 等文档中的结构化信息",
+  },
+  diff_snapshot: {
+    icon: GitCompareArrows,
+    title: "快照对比",
+    tone: "#af52de",
+    desc: "与上次快照比较新增与删除的内容",
+  },
+  send_digest: {
+    icon: Send,
+    title: "简报投递",
+    tone: "#5856d6",
+    desc: "生成并投递最终简报（运行时必需）",
+  },
+};
+const exampleNames = ["AI 行业日报", "技术博客追踪", "PDF 报告对比"];
 const examples = [
   "每天早上汇总人工智能领域的三条重要动态，标明出处并生成中文简报。",
   "整理技术博客的 RSS 更新，按主题归类并标注变化。",
@@ -67,6 +102,49 @@ function cronValid(text: string) {
     )
   );
 }
+function describeWeekday(field: string) {
+  const names = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
+  if (/^\*\/\d+$/.test(field))
+    return `每 ${field.split("/")[1]} 天`;
+  const range = field.match(/^(\d)-(\d)$/);
+  if (range) return `${names[+range[1]]}至${names[+range[2]]}`;
+  return field
+    .split(",")
+    .map((item) => names[+item] ?? item)
+    .join("、");
+}
+function describeCron(expr: string) {
+  const text = expr.trim();
+  if (!cronValid(text)) return "";
+  const [minute, hour, day, month, weekday] = text.split(/\s+/);
+  const pad = (value: string) => value.padStart(2, "0");
+  let time: string;
+  if (minute === "*" && hour === "*") time = "每分钟";
+  else if (minute === "*") time = "每小时每分钟";
+  else if (/^\*\/\d+$/.test(minute)) {
+    const step = minute.split("/")[1];
+    time =
+      hour === "*"
+        ? `每 ${step} 分钟`
+        : `每天 ${pad(hour)} 点内每 ${step} 分钟`;
+  } else if (hour === "*") time = `每小时第 ${minute} 分`;
+  else if (/^\d+$/.test(minute) && /^\d+$/.test(hour))
+    time = `${pad(hour)}:${pad(minute)}`;
+  else time = `${hour}:${minute}`;
+
+  const monthPrefix = month === "*" ? "" : `${month} 月`;
+  let date: string;
+  if (weekday !== "*") {
+    date = describeWeekday(weekday);
+    if (day !== "*") date = `${monthPrefix}${day} 日 ${date}`;
+  } else if (day !== "*") {
+    date = `${monthPrefix}${day} 日`;
+  } else {
+    date = month === "*" ? "每天" : `每年 ${monthPrefix}`;
+  }
+  if (date === "每天" && time.startsWith("每")) return `${time}（UTC）`;
+  return `${date} ${time}（UTC）`;
+}
 function check(d: Draft) {
   const e: Errors = {};
   if (!d.prompt.trim()) e.prompt = "请输入简报需求";
@@ -86,6 +164,9 @@ interface Props {
   go: (tab: number, id: string) => Promise<void>;
 }
 export default function Studio({ specs, act, refresh, go }: Props) {
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [, forceRender] = useReducer((v: number) => v + 1, 0);
   const [d, set] = useState<Draft>(blank),
     [base, setBase] = useState<Spec>(),
     [dirty, mark] = useState(false),
@@ -116,8 +197,19 @@ export default function Studio({ specs, act, refresh, go }: Props) {
     mark(false);
     show({});
   }
-  function switchSpec(s?: Spec) {
-    if (dirty && !confirm("放弃当前未保存的修改？")) return;
+  async function switchSpec(s?: Spec) {
+    if (dirty) {
+      const ok = await confirm({
+        title: "放弃未保存的修改？",
+        message: "当前草稿的修改尚未保存，切换后将丢失。",
+        confirmLabel: "放弃修改",
+        tone: "danger",
+      });
+      if (!ok) {
+        forceRender();
+        return;
+      }
+    }
     load(s);
     setVersions([]);
     if (s)
@@ -182,6 +274,7 @@ export default function Studio({ specs, act, refresh, go }: Props) {
         }
         load({ ...s, status: "validated" });
       }
+      toast(validate ? "简报已通过校验" : "草稿已保存", "success");
     } catch (e) {
       if (e instanceof ApiError) fail(e.fields);
       throw e;
@@ -190,8 +283,15 @@ export default function Studio({ specs, act, refresh, go }: Props) {
       if (s) setVersions((await api.versions(s.id)).reverse());
     }
   }
-  function publish(s: Spec) {
-    void act("发布版本", async () => {
+  async function publish(s: Spec) {
+    const ok = await confirm({
+      title: "发布 v" + s.version + "？",
+      message: "发布后该版本将锁定，可用于定时运行或立即运行。",
+      confirmLabel: "发布版本",
+      tone: "primary",
+    });
+    if (!ok) return;
+    await act("发布版本", async () => {
       const latest = (await api.versions(s.id)).at(-1);
       if (latest?.version !== s.version || latest.status !== "validated") {
         await refresh();
@@ -199,29 +299,38 @@ export default function Studio({ specs, act, refresh, go }: Props) {
       }
       load(await api.publish(s));
       await refresh();
+      toast("已发布「" + s.name + "」v" + s.version, "success");
     });
   }
-  function run(s: Spec) {
-    if (
-      s.autonomy_level === 2 &&
-      !confirm("L2 前三次需人工审批，之后可能自动模拟投递给本人，确认运行？")
-    )
-      return;
-    void act("运行简报", async () => {
+  async function run(s: Spec) {
+    if (s.autonomy_level === 2) {
+      const ok = await confirm({
+        title: "确认运行 L2 简报？",
+        message: "L2 前三次需人工审批，之后可能自动模拟投递给本人。",
+        confirmLabel: "立即运行",
+        tone: "primary",
+      });
+      if (!ok) return;
+    }
+    await act("运行简报", async () => {
       const r = await api.run(s);
+      toast("已创建运行任务", "success");
       await go(1, r.id);
     });
   }
-  function archive(s: Spec) {
-    if (
-      !confirm(
-        "归档会停止这份简报的调度并取消其所有待审批运行，历史记录会保留。确认归档？",
-      )
-    )
-      return;
-    void act("归档中", async () => {
+  async function archive(s: Spec) {
+    const ok = await confirm({
+      title: "归档这份简报？",
+      message:
+        "归档会停止这份简报的调度并取消其所有待审批运行，历史记录会保留。",
+      confirmLabel: "确认归档",
+      tone: "danger",
+    });
+    if (!ok) return;
+    await act("归档中", async () => {
       load(await api.archive(s));
       await refresh();
+      toast("简报已归档", "success");
     });
   }
   const previous = dirty
@@ -247,6 +356,7 @@ export default function Studio({ specs, act, refresh, go }: Props) {
         : [...d.tools, t],
     });
   }
+  const cronHint = describeCron(d.schedule);
   return (
     <>
       <div className="title">
@@ -254,13 +364,13 @@ export default function Studio({ specs, act, refresh, go }: Props) {
           <h1>简报工作室</h1>
           <p>用自然语言描述需求，配置并发布你的简报智能体。</p>
         </div>
-        <div className="row">
+        <div className="row title-actions">
           <select
             className="pick"
             aria-label="选择简报"
             value={base?.id || ""}
             onChange={(e) =>
-              switchSpec(specs.find((s) => s.id === e.target.value))
+              void switchSpec(specs.find((s) => s.id === e.target.value))
             }
           >
             <option value="">我的简报 ({specs.length})</option>
@@ -271,16 +381,16 @@ export default function Studio({ specs, act, refresh, go }: Props) {
               </option>
             ))}
           </select>
-          <button onClick={() => switchSpec()}>
+          <button onClick={() => void switchSpec()}>
             <Plus />
             新建
           </button>
         </div>
       </div>
       {stale && (
-        <p className="notice">
+        <p className="notice warning">
           当前为历史版本或记录已更新，请重新打开最新版本后操作。
-          <button onClick={() => switchSpec(current)}>打开最新版本</button>
+          <button onClick={() => void switchSpec(current)}>打开最新版本</button>
         </p>
       )}
       <div className="studio grid">
@@ -291,26 +401,19 @@ export default function Studio({ specs, act, refresh, go }: Props) {
                 <Sparkles />
                 描述需求
               </h2>
-              <label className="examples">
-                使用示例
-                <ChevronDown />
-                <select
-                  aria-label="使用示例"
-                  value=""
-                  onChange={(e) => update({ prompt: e.target.value })}
+            </div>
+            <div className="examples-row">
+              <span className="examples-label">使用示例</span>
+              {exampleNames.map((name, i) => (
+                <button
+                  key={name}
+                  type="button"
+                  className="chip"
+                  onClick={() => update({ prompt: examples[i] })}
                 >
-                  <option value="" disabled>
-                    选择示例
-                  </option>
-                  {["AI 行业日报", "技术博客追踪", "PDF 报告对比"].map(
-                    (x, i) => (
-                      <option key={x} value={examples[i]}>
-                        {x}
-                      </option>
-                    ),
-                  )}
-                </select>
-              </label>
+                  {name}
+                </button>
+              ))}
             </div>
             <div className="inputbox">
               <textarea
@@ -349,7 +452,7 @@ export default function Studio({ specs, act, refresh, go }: Props) {
                     aria-label="历史版本"
                     value={base.version}
                     onChange={(e) =>
-                      switchSpec(
+                      void switchSpec(
                         versions.find(
                           (s) => s.version === Number(e.target.value),
                         ),
@@ -384,7 +487,11 @@ export default function Studio({ specs, act, refresh, go }: Props) {
                   value={d.schedule}
                   onChange={(e) => update({ schedule: e.target.value })}
                 />
-                {field("schedule")}
+                {field("schedule") || (
+                  <small className="field-hint">
+                    {cronHint || "五段格式：分 时 日 月 星期，例如 0 8 * * *"}
+                  </small>
+                )}
               </label>
               <label>
                 所有者 ID
@@ -404,6 +511,13 @@ export default function Studio({ specs, act, refresh, go }: Props) {
                   <option value="1">L1 · 投递前审批</option>
                   <option value="2">L2 · 允许自动投递给本人</option>
                 </select>
+                <small className="field-hint">
+                  {d.autonomy_level === 0
+                    ? "每次运行与投递都需要人工审批。"
+                    : d.autonomy_level === 1
+                      ? "生成简报后、投递前需要人工审批。"
+                      : "完成 3 次无异常投递后，仅允许向本人自动投递。"}
+                </small>
               </label>
             </div>
             {previous && edits.length > 0 && (
@@ -445,18 +559,29 @@ export default function Studio({ specs, act, refresh, go }: Props) {
               </div>
             )}
             {preview && (
-              <section>
-                <div className="spread">
-                  <strong>试运行预览 · 不投递、不计费</strong>
-                  <button onClick={() => setPreview(undefined)}>
-                    关闭预览
-                  </button>
+              <section className="preview-panel">
+                <div className="panel-head">
+                  <div>
+                    <strong>试运行预览</strong>
+                    <small>不投递、不计费</small>
+                  </div>
+                  <div className="row">
+                    <CopyButton value={preview} label="复制预览" compact />
+                    <button
+                      className="icon"
+                      aria-label="关闭预览"
+                      title="关闭预览"
+                      onClick={() => setPreview(undefined)}
+                    >
+                      <X />
+                    </button>
+                  </div>
                 </div>
                 <pre className="preview">{preview}</pre>
               </section>
             )}
             <div className="actions row">
-              <span className="muted">
+              <span className="action-status">
                 {base && dirty
                   ? "保存为新版本"
                   : status === "validated"
@@ -468,7 +593,7 @@ export default function Studio({ specs, act, refresh, go }: Props) {
                         : "尚未保存"}
               </span>
               {!changed && base && status !== "archived" && (
-                <button disabled={stale} onClick={() => archive(base)}>
+                <button disabled={stale} onClick={() => void archive(base)}>
                   归档
                 </button>
               )}
@@ -495,7 +620,7 @@ export default function Studio({ specs, act, refresh, go }: Props) {
                 <button
                   disabled={stale}
                   className="primary"
-                  onClick={() => publish(base)}
+                  onClick={() => void publish(base)}
                 >
                   <Upload />
                   发布版本
@@ -505,7 +630,7 @@ export default function Studio({ specs, act, refresh, go }: Props) {
                 <button
                   disabled={stale}
                   className="primary"
-                  onClick={() => run(base)}
+                  onClick={() => void run(base)}
                 >
                   <Play />
                   立即运行
@@ -524,25 +649,33 @@ export default function Studio({ specs, act, refresh, go }: Props) {
           </div>
           <div className="toolrows">
             {tools.map((t) => {
-              const [Icon, title, tone] = catalogue[t];
+              const { icon: Icon, title, tone, desc } = catalogue[t];
+              const on = d.tools.includes(t);
               return (
                 <button
                   role="switch"
-                  aria-checked={d.tools.includes(t)}
+                  aria-checked={on}
                   key={t}
+                  className={"tool-row" + (on ? " on" : "")}
                   onClick={() => toggle(t)}
                 >
                   <span
                     className="tile"
-                    style={{ color: tone, background: tone + "13" }}
+                    style={{ color: tone, background: tone + "14" }}
                   >
                     <Icon />
                   </span>
-                  <span>
-                    {title}
+                  <span className="tool-copy">
+                    <span className="tool-title">
+                      {title}
+                      {t === "send_digest" && (
+                        <span className="required-tag">必需</span>
+                      )}
+                    </span>
+                    <span className="tool-desc">{desc}</span>
                     <code>{t}</code>
                   </span>
-                  <i />
+                  <span className="switch" aria-hidden="true" />
                 </button>
               );
             })}

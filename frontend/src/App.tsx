@@ -23,6 +23,7 @@ import {
   type User,
 } from "./api/client";
 import { useClock, type Act } from "./shared";
+import { BrandMark, ConfirmProvider, ToastProvider, useConfirm, useToast } from "./ui";
 import Studio from "./Studio";
 import Records from "./Records";
 import ModelConfig from "./ModelConfig";
@@ -36,7 +37,10 @@ const tabs = [
   ["模型设置", Cpu],
   ["系统中心", Server],
 ] as const;
+
 function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
+  const confirm = useConfirm();
+  const toast = useToast();
   const [tab, setTab] = useState(0),
     [focus, setFocus] = useState("");
   const [specs, setSpecs] = useState<Spec[]>([]),
@@ -48,6 +52,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   const [ws, setWorkspace] = useState<Workspace>();
   const [rev, setRev] = useState(0);
   const now = useClock();
+  const locked = !!busy && busy !== "刷新中" && busy !== "加载中";
   const count = approvals.filter(
     (a) =>
       a.status === "pending" &&
@@ -100,47 +105,76 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     window.scrollTo(0, 0);
     if (index !== 0) await act("刷新中", refresh);
   }
+  async function toggleSchedule() {
+    if (!ws) return;
+    if (!ws.scheduled) {
+      const ok = await confirm({
+        title: "启用定时运行？",
+        message: "启用后，程序打开期间会按 UTC 计划自动运行所有已发布的简报。",
+        confirmLabel: "启用定时",
+        tone: "primary",
+      });
+      if (!ok) return;
+    }
+    await act("更新调度", async () => {
+      const next = await api.schedule(!ws.scheduled);
+      setWorkspace(next);
+      toast(next.scheduled ? "定时运行已启用" : "定时运行已暂停", "success");
+    });
+  }
+  const budgetLimit = ws ? Math.max(ws.budget.limit, 0.0001) : 1;
+  const spentPct = ws
+    ? Math.min(100, Math.max(0, (ws.budget.spent / budgetLimit) * 100))
+    : 0;
+  const reservedPct = ws
+    ? Math.min(
+        100 - spentPct,
+        Math.max(0, (ws.budget.reserved / budgetLimit) * 100),
+      )
+    : 0;
+
   return (
     <>
       <header>
         <div className="wrap bar">
           <div className="brand">
-            <svg width="34" height="36" viewBox="0 0 36 36" fill="none">
-              <path fill="#6146ED" d="M18 1 35 10 18 19 1 10Z" />
-              <path fill="#947BFF" d="m1 18 5-3 12 6.4L30 15l5 3-17 9Z" />
-              <path fill="#5137CD" d="m1 26 5-3 12 6.4L30 23l5 3-17 9Z" />
-            </svg>
-            AgentForge
+            <BrandMark size={22} />
+            <span className="brand-text">
+              AgentForge
+              <small>Studio</small>
+            </span>
           </div>
-          <nav>
+          <nav className="nav-segment">
             {tabs.map(([name, Icon], i) => (
               <button
                 key={name}
                 aria-current={i === tab ? "page" : undefined}
-                disabled={!!busy}
+                disabled={locked}
                 onClick={() => go(i)}
               >
                 <Icon />
-                {name}
+                <span>{name}</span>
                 {i === 2 && count > 0 ? <b>{count}</b> : null}
               </button>
             ))}
           </nav>
           <div className="row connection">
-            <span className={"dot " + (online ? "on" : "")} />
-            {online ? "本地演示" : busy ? "连接中" : "已断开"}
-            <span className="user-chip" title={user.username}>
-              {user.name} · {user.role_label}
-            </span>
-            <button
-              className="icon"
-              aria-label="退出登录"
-              title="退出登录"
-              onClick={onLogout}
-              disabled={!!busy}
+            <span
+              className="status-pill"
+              title={online ? "本地演示" : busy ? "连接中" : "已断开"}
             >
-              <LogOut />
-            </button>
+              <span className={"dot " + (online ? "on" : "")} />
+              <span className="status-text">
+                {online ? "本地演示" : busy ? "连接中" : "已断开"}
+              </span>
+            </span>
+            <span className="user-chip" title={user.username}>
+              <span className="avatar">{user.name.slice(0, 1)}</span>
+              <span className="user-meta">
+                <strong>{user.name}</strong>
+                <small>{user.role_label}</small>
+              </span>
+            </span>
             <button
               className="icon"
               aria-label="刷新数据"
@@ -150,13 +184,22 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             >
               <RefreshCw />
             </button>
+            <button
+              className="icon"
+              aria-label="退出登录"
+              title="退出登录"
+              onClick={onLogout}
+              disabled={!!busy}
+            >
+              <LogOut />
+            </button>
           </div>
         </div>
       </header>
       <main className="wrap">
         {busy && (
           <div role="status" className="loading">
-            <LoaderCircle />
+            <LoaderCircle className="spin" />
             {busy}…
           </div>
         )}
@@ -173,41 +216,54 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             </button>
           </div>
         )}
-        <fieldset disabled={!!busy}>
+        <fieldset disabled={locked}>
           {ws && (
             <div className={"workspace" + (ws.budget.warning ? " warn" : "")}>
-              <div>
-                <strong>本月模拟费用</strong>{" "}
-                <b>${ws.budget.spent.toFixed(4)}</b> / $
-                {ws.budget.limit.toFixed(2)}
-                <span>待批预留 ${ws.budget.reserved.toFixed(4)}</span>
-                {ws.budget.warning && (
-                  <strong>预算已使用或预留 80% 以上</strong>
-                )}
+              <div className="budget-block">
+                <div className="budget-head">
+                  <span className="eyebrow">本月模拟费用</span>
+                  <span className="budget-amount">
+                    <b>${ws.budget.spent.toFixed(4)}</b> / $
+                    {ws.budget.limit.toFixed(2)}
+                  </span>
+                </div>
+                <div
+                  className="progress"
+                  role="img"
+                  aria-label={`预算已使用 ${spentPct.toFixed(0)}%`}
+                >
+                  <span
+                    className="progress-used"
+                    style={{ width: spentPct + "%" }}
+                  />
+                  <span
+                    className="progress-reserved"
+                    style={{ width: reservedPct + "%" }}
+                  />
+                </div>
+                <div className="budget-meta">
+                  <span>待批预留 ${ws.budget.reserved.toFixed(4)}</span>
+                  {ws.budget.warning && (
+                    <strong>预算已使用或预留 80% 以上</strong>
+                  )}
+                </div>
               </div>
-              <div>
-                <span>
-                  {ws.persistent ? "本机存储 · SQLite" : "临时会话"} ·{" "}
-                  {ws.scheduler_error
-                    ? "调度异常"
-                    : ws.scheduled
-                      ? "定时运行中 · UTC"
-                      : "定时已暂停"}
-                </span>
+              <div className="workspace-status">
+                <div className="status-lines">
+                  <span>
+                    {ws.persistent ? "本机存储 · SQLite" : "临时会话"}
+                  </span>
+                  <span>
+                    {ws.scheduler_error
+                      ? "调度异常"
+                      : ws.scheduled
+                        ? "定时运行中 · UTC"
+                        : "定时已暂停"}
+                  </span>
+                </div>
                 <button
-                  disabled={!online}
-                  onClick={() =>
-                    act("更新调度", async () => {
-                      if (
-                        !ws.scheduled &&
-                        !confirm(
-                          "启用后，程序打开期间会按 UTC 计划自动运行所有已发布的简报。确认启用？",
-                        )
-                      )
-                        return;
-                      setWorkspace(await api.schedule(!ws.scheduled));
-                    })
-                  }
+                  disabled={!online || locked}
+                  onClick={() => void toggleSchedule()}
                 >
                   {ws.scheduled ? "暂停定时" : "启用定时"}
                 </button>
@@ -231,6 +287,9 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
                 now,
                 rev,
                 online,
+                canApprove:
+                  user.role === "admin" ||
+                  user.permissions.includes("approval:decide"),
               }}
               review={tab === 2}
             />
@@ -248,7 +307,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
   );
 }
 
-export default function App() {
+function AppContent() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
 
@@ -267,7 +326,8 @@ export default function App() {
   if (checking) {
     return (
       <main className="login-page">
-        <section className="card login-card">
+        <section className="card login-card login-checking">
+          <LoaderCircle className="spin" />
           <p>正在检查登录状态…</p>
         </section>
       </main>
@@ -284,5 +344,15 @@ export default function App() {
         setUser(null);
       }}
     />
+  );
+}
+
+export default function App() {
+  return (
+    <ToastProvider>
+      <ConfirmProvider>
+        <AppContent />
+      </ConfirmProvider>
+    </ToastProvider>
   );
 }

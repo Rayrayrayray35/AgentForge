@@ -16,7 +16,8 @@ import {
   type SystemOverview,
   type User,
 } from "./api/client";
-import { time, type Act } from "./shared";
+import { StateBadge, time, type Act } from "./shared";
+import { Skeleton, useConfirm, useToast } from "./ui";
 
 function bytes(value: number) {
   if (value < 1024) return value + " B";
@@ -28,9 +29,24 @@ function levelClass(level: string) {
   return level === "error" ? "red" : level === "warning" ? "amber" : "";
 }
 
+const categoryLabels: Record<string, string> = {
+  none: "无",
+  budget: "预算限制",
+  timeout: "执行超时",
+  rate_limit: "请求限流",
+  security: "安全策略",
+  approval: "审批拦截",
+  delivery: "投递失败",
+  spec: "简报配置",
+  runtime: "运行异常",
+  tool: "工具调用",
+  other: "其他",
+};
+
 export default function SystemCenter({ act, user }: { act: Act; user: User }) {
+  const confirm = useConfirm();
+  const toast = useToast();
   const [overview, setOverview] = useState<SystemOverview>();
-  const [message, setMessage] = useState("");
   const isAdmin = user.role === "admin";
   const canRetry = isAdmin || user.permissions.includes("run:retry");
 
@@ -42,36 +58,74 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
     void act("加载系统中心", load);
   }, [act]);
 
-  if (!overview) return null;
+  if (!overview) {
+    return (
+      <>
+        <div className="title">
+          <div>
+            <h1>系统中心</h1>
+            <p>
+              健康监控、通知、异常分类、失败重试与数据备份。当前为单机本地原型。
+            </p>
+          </div>
+        </div>
+        <div className="system-cards">
+          {[0, 1, 2, 3].map((i) => (
+            <section className="card stat-card" key={i}>
+              <Skeleton lines={2} />
+            </section>
+          ))}
+        </div>
+        <div className="grid system-grid">
+          <section className="card">
+            <Skeleton lines={4} />
+          </section>
+          <section className="card">
+            <Skeleton lines={4} />
+          </section>
+        </div>
+      </>
+    );
+  }
   const success =
     overview.runs.success_rate === null
       ? "—"
       : (overview.runs.success_rate * 100).toFixed(1) + "%";
 
   function backup() {
-    setMessage("");
     void act("创建备份", async () => {
       const item = await api.createBackup();
       await load();
-      setMessage("已创建备份：" + item.name);
+      toast("已创建备份：" + item.name, "success");
     });
   }
 
-  function restore(name: string) {
-    if (!confirm("恢复备份会覆盖当前数据库状态，确认继续？")) return;
-    setMessage("");
-    void act("恢复备份", async () => {
+  async function restore(name: string) {
+    const ok = await confirm({
+      title: "恢复备份？",
+      message: `恢复「${name}」会覆盖当前数据库状态并重新加载运行状态，此操作不可撤销。`,
+      confirmLabel: "恢复备份",
+      tone: "danger",
+    });
+    if (!ok) return;
+    await act("恢复备份", async () => {
       await api.restoreBackup(name);
       window.location.reload();
     });
   }
 
   function retry(runId: string) {
-    setMessage("");
     void act("重新执行", async () => {
       const run = await api.retryRun(runId);
       await load();
-      setMessage("已创建重试运行：" + run.id.slice(0, 8));
+      toast("已创建重试运行：" + run.id.slice(0, 8), "success");
+    });
+  }
+
+  async function exportData() {
+    await act("导出数据", async () => {
+      await downloadExport();
+      toast("已开始下载数据导出", "success");
     });
   }
 
@@ -84,26 +138,28 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
             健康监控、通知、异常分类、失败重试与数据备份。当前为单机本地原型。
           </p>
         </div>
-        <div className="row">
+        <div className="row title-actions">
           <button onClick={() => act("刷新系统状态", load)}>
             <RefreshCw />
             刷新
           </button>
-          <button onClick={() => act("导出数据", downloadExport)}>
+          <button onClick={() => void exportData()}>
             <Download />
             导出 JSON
           </button>
         </div>
       </div>
 
-      {message && <p className="success">{message}</p>}
-
       <div className="system-cards">
         <section className="card stat-card">
-          <Database />
-          <div>
+          <span className="stat-icon">
+            <Database />
+          </span>
+          <div className="stat-body">
             <small>数据库</small>
-            <strong>{overview.database.status === "ok" ? "正常" : "异常"}</strong>
+            <strong>
+              {overview.database.status === "ok" ? "正常" : "异常"}
+            </strong>
             <span>
               {overview.database.status === "ok"
                 ? `${bytes(overview.database.size_bytes)} · SQLite`
@@ -112,8 +168,10 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
           </div>
         </section>
         <section className="card stat-card">
-          <Server />
-          <div>
+          <span className="stat-icon">
+            <Server />
+          </span>
+          <div className="stat-body">
             <small>调度器</small>
             <strong>
               {overview.scheduler.enabled
@@ -130,8 +188,10 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
           </div>
         </section>
         <section className="card stat-card">
-          <Activity />
-          <div>
+          <span className="stat-icon">
+            <Activity />
+          </span>
+          <div className="stat-body">
             <small>任务成功率</small>
             <strong>{success}</strong>
             <span>
@@ -140,11 +200,14 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
           </div>
         </section>
         <section className="card stat-card">
-          <AlertTriangle />
-          <div>
+          <span className="stat-icon">
+            <AlertTriangle />
+          </span>
+          <div className="stat-body">
             <small>待审批 / 异常</small>
             <strong>
-              {overview.runs.awaiting_approval} / {overview.recent_errors.length}
+              {overview.runs.awaiting_approval} /{" "}
+              {overview.recent_errors.length}
             </strong>
             <span>最近错误与待处理审批</span>
           </div>
@@ -195,12 +258,13 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
             {!isAdmin && "（只有系统管理员可执行备份/恢复）"}
           </p>
           <div className="row">
-            <button className="primary" disabled={!isAdmin} onClick={backup}>
+            <button
+              className="primary"
+              disabled={!isAdmin}
+              onClick={backup}
+              title={!isAdmin ? "仅系统管理员可执行备份" : undefined}
+            >
               手动备份
-            </button>
-            <button onClick={() => act("导出数据", downloadExport)}>
-              <Download />
-              导出 JSON
             </button>
           </div>
           <div className="backup-list">
@@ -218,8 +282,10 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
                   </div>
                   <button
                     disabled={!isAdmin}
-                    onClick={() => restore(item.name)}
-                    title="恢复备份"
+                    onClick={() => void restore(item.name)}
+                    title={
+                      !isAdmin ? "仅系统管理员可恢复备份" : "恢复备份"
+                    }
                   >
                     <RotateCcw />
                     恢复
@@ -242,45 +308,59 @@ export default function SystemCenter({ act, user }: { act: Act; user: User }) {
         {overview.recent_errors.length === 0 ? (
           <p className="muted">暂无异常记录。</p>
         ) : (
-          <table className="matrix">
-            <thead>
-              <tr>
-                <th>运行</th>
-                <th>状态</th>
-                <th>分类</th>
-                <th>原因</th>
-                <th>时间</th>
-                <th>操作</th>
-              </tr>
-            </thead>
-            <tbody>
-              {overview.recent_errors.map((item) => (
-                <tr key={item.run_id}>
-                  <td>
-                    <code>{item.run_id.slice(0, 8)}</code>
-                    <small>
-                      {item.spec_id.slice(0, 8)} · v{item.spec_version}
-                    </small>
-                  </td>
-                  <td>{item.state}</td>
-                  <td>
-                    <code>{item.category}</code>
-                  </td>
-                  <td>{item.error}</td>
-                  <td>{item.finished_at ? time(item.finished_at) : "—"}</td>
-                  <td>
-                    {item.retryable ? (
-                      <button disabled={!canRetry} onClick={() => retry(item.run_id)}>
-                        重试
-                      </button>
-                    ) : (
-                      <span className="muted">不可重试</span>
-                    )}
-                  </td>
+          <div className="table-wrap">
+            <table className="matrix">
+              <thead>
+                <tr>
+                  <th>运行</th>
+                  <th>状态</th>
+                  <th>分类</th>
+                  <th>原因</th>
+                  <th>时间</th>
+                  <th>操作</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {overview.recent_errors.map((item) => (
+                  <tr key={item.run_id}>
+                    <td>
+                      <code>{item.run_id.slice(0, 8)}</code>
+                      <small>
+                        {item.spec_id.slice(0, 8)} · v{item.spec_version}
+                      </small>
+                    </td>
+                    <td>
+                      <StateBadge state={item.state} />
+                    </td>
+                    <td>
+                      <span className="category-tag" title={item.category}>
+                        {categoryLabels[item.category] || item.category}
+                      </span>
+                    </td>
+                    <td>{item.error}</td>
+                    <td>
+                      {item.finished_at ? time(item.finished_at) : "—"}
+                    </td>
+                    <td>
+                      {item.retryable ? (
+                        <button
+                          disabled={!canRetry}
+                          title={
+                            !canRetry ? "当前角色无重试权限" : undefined
+                          }
+                          onClick={() => retry(item.run_id)}
+                        >
+                          重试
+                        </button>
+                      ) : (
+                        <span className="muted">不可重试</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </>
