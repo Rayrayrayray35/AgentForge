@@ -132,49 +132,57 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         Math.max(0, (ws.budget.reserved / budgetLimit) * 100),
       )
     : 0;
+  const today = new Intl.DateTimeFormat("zh-CN", {
+    month: "long",
+    day: "numeric",
+    weekday: "short",
+  }).format(now);
 
   return (
-    <>
-      <header>
-        <div className="wrap bar">
+    <div className="app-shell">
+      <aside className="rail">
+        <div className="rail-top">
           <div className="brand">
-            <BrandMark size={22} />
+            <BrandMark size={23} />
             <span className="brand-text">
               AgentForge
               <small>Studio</small>
             </span>
           </div>
-          <nav className="nav-segment">
-            {tabs.map(([name, Icon], i) => (
-              <button
-                key={name}
-                aria-current={i === tab ? "page" : undefined}
-                disabled={locked}
-                onClick={() => go(i)}
-              >
-                <Icon />
-                <span>{name}</span>
-                {i === 2 && count > 0 ? <b>{count}</b> : null}
-              </button>
-            ))}
-          </nav>
-          <div className="row connection">
-            <span
-              className="status-pill"
-              title={online ? "本地演示" : busy ? "连接中" : "已断开"}
+          <p className="rail-note">受控简报工作区</p>
+        </div>
+        <nav className="nav-segment nav-rail" aria-label="主导航">
+          {tabs.map(([name, Icon], i) => (
+            <button
+              key={name}
+              aria-current={i === tab ? "page" : undefined}
+              disabled={locked}
+              onClick={() => go(i)}
             >
-              <span className={"dot " + (online ? "on" : "")} />
-              <span className="status-text">
-                {online ? "本地演示" : busy ? "连接中" : "已断开"}
-              </span>
+              <Icon />
+              <span>{name}</span>
+              {i === 2 && count > 0 ? <b>{count}</b> : null}
+            </button>
+          ))}
+        </nav>
+        <div className="rail-foot">
+          <span
+            className="status-pill"
+            title={online ? "本地演示" : busy ? "连接中" : "已断开"}
+          >
+            <span className={"dot " + (online ? "on" : "")} />
+            <span className="status-text">
+              {online ? "本地演示" : busy ? "连接中" : "已断开"}
             </span>
-            <span className="user-chip" title={user.username}>
-              <span className="avatar">{user.name.slice(0, 1)}</span>
-              <span className="user-meta">
-                <strong>{user.name}</strong>
-                <small>{user.role_label}</small>
-              </span>
+          </span>
+          <span className="user-chip" title={user.username}>
+            <span className="avatar">{user.name.slice(0, 1)}</span>
+            <span className="user-meta">
+              <strong>{user.name}</strong>
+              <small>{user.role_label}</small>
             </span>
+          </span>
+          <div className="rail-actions row">
             <button
               className="icon"
               aria-label="刷新数据"
@@ -195,8 +203,19 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             </button>
           </div>
         </div>
-      </header>
-      <main className="wrap">
+      </aside>
+      <div className="shell-body">
+        <header className="topbar">
+          <div className="topbar-inner">
+            <div className="crumb">
+              <span>工作区</span>
+              <b>/</b>
+              <strong>{tabs[tab][0]}</strong>
+            </div>
+            <div className="topbar-date">{today}</div>
+          </div>
+        </header>
+        <main className="wrap">
         {busy && (
           <div role="status" className="loading">
             <LoaderCircle className="spin" />
@@ -302,8 +321,9 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
           {ws?.persistent ? "记录保存在本机。" : "临时会话重启后清空。"}
           定时任务仅在程序开启期间运行。
         </footer>
-      </main>
-    </>
+        </main>
+      </div>
+    </div>
   );
 }
 

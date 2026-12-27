@@ -2,6 +2,19 @@
 
 > **当前本地部署（2026-12-28）**：桌面 `启动AgentForge.cmd` 启动最新工作区项目，地址为 `http://127.0.0.1:8865`，需要先登录（`owner/owner123`、`approver/approver123`、`admin/admin123`）；登录后包含模型设置与系统中心。以下步骤保留最初前端演示记录，最新操作以 [Prototype](../final/PROTOTYPE.md) 为准。
 
+## 2026-12-28 视觉刷新
+
+按 GitHub `anthropics/skills` 的 `frontend-design` 指南做了一次布局与视觉方向调整，新增 `frontend/src/theme.css`：
+
+- 登录页改为「杂志封面 + 登录表单」双栏：左侧深色封面说明 Briefing → Spec → Run → Approve 的流程，右侧保留角色说明、演示账号与表单。
+- 工作区改为左侧深色索引栏：导航、连接状态、用户与刷新/退出集中在一列；主区域增加当前页面与日期顶栏。
+- 颜色与字体：矿物绿底、墨绿索引栏、钴蓝主操作、黄油色导航强调；标题使用衬线展示字体，正文使用无衬线字体。
+- 预算与定时状态改为一条有边界的「工作区状态带」；主要填写卡片用偏置阴影强化，其余卡片保持安静。
+- 响应式：窄屏时索引栏折叠为顶部横向导航；登录页上下堆叠；已检查 1440px 与 390px 无横向溢出。
+
+截图：[登录页](login-refresh.png) · [简报工作室](studio-refresh.png)
+
+
 丁子峻 · 2454357 · [任务 #3](https://github.com/Rayrayrayray35/AgentForge/issues/3)
 
 ## 演示步骤

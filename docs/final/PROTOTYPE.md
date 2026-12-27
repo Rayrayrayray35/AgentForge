@@ -33,6 +33,7 @@ These are local demonstration accounts, not a production identity system.
 - Local role login, system health, notifications, retry, interrupted-run recovery, manual/auto backups, restore, JSON export.
 - Model configuration for DeepSeek and Qwen; API key masking; explicit six-tool / model-API compatibility matrix.
 - OpenAI-compatible model client for DeepSeek/Qwen: Builder draft generation and digest synthesis use the saved configuration when an API key is present, with deterministic/template fallback on failure.
+- Editorial operations-desk visual refresh: dark index rail navigation, split login cover, serif display headings, mineral/cobalt/butter palette, and responsive top navigation on narrow screens (`frontend/src/theme.css`).
 - Desktop deployment with SQLite persistence and built frontend assets.
 
 ## 4. What is intentionally left out
