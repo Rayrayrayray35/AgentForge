@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { LogIn, ShieldCheck } from "lucide-react";
+import { AlertTriangle, ChevronRight, LogIn } from "lucide-react";
 import { api, explain, setToken, type User } from "./api/client";
+import { BrandMark } from "./ui";
 
 const demos = [
   { username: "owner", password: "owner123", label: "普通用户" },
@@ -38,9 +39,12 @@ export default function Login({ onLogin }: { onLogin: (user: User) => void }) {
   return (
     <main className="login-page">
       <section className="card login-card">
-        <div className="brand login-brand">
-          <ShieldCheck />
-          AgentForge
+        <div className="login-brand">
+          <BrandMark size={30} />
+          <div>
+            <strong>AgentForge</strong>
+            <small>本地智能体工作区</small>
+          </div>
         </div>
         <h1>登录本地工作区</h1>
         <p className="muted">
@@ -64,20 +68,37 @@ export default function Login({ onLogin }: { onLogin: (user: User) => void }) {
               autoComplete="current-password"
             />
           </label>
-          {error && <p className="notice">{error}</p>}
-          <button className="primary" type="submit" disabled={busy}>
+          {error && (
+            <p className="notice" role="alert">
+              <AlertTriangle />
+              {error}
+            </p>
+          )}
+          <button className="primary login-submit" type="submit" disabled={busy}>
             <LogIn />
             {busy ? "登录中…" : "登录"}
           </button>
         </form>
         <div className="demo-accounts">
           <strong>演示账号</strong>
-          {demos.map((item) => (
-            <button type="button" key={item.username} onClick={() => fill(item)}>
-              {item.label}
-              <code>{item.username} / {item.password}</code>
-            </button>
-          ))}
+          <div className="demo-list">
+            {demos.map((item) => (
+              <button
+                type="button"
+                key={item.username}
+                className="demo-row"
+                onClick={() => fill(item)}
+              >
+                <span className="demo-meta">
+                  <strong>{item.label}</strong>
+                  <code>
+                    {item.username} / {item.password}
+                  </code>
+                </span>
+                <ChevronRight />
+              </button>
+            ))}
+          </div>
         </div>
       </section>
     </main>
