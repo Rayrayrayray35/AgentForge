@@ -1,166 +1,299 @@
-// Run against a disposable, empty local demo instance only.
+// Only run against an empty, isolated workspace on port 8784.
 import assert from "node:assert/strict";
 import { chromium } from "playwright";
 const url = "http://127.0.0.1:8784";
-const json = async (path) => (await fetch(url + "/api/" + path)).json();
-const browser = await chromium.launch({
-  channel: process.env.CHROME || "chrome",
-});
-const p = await browser.newPage({
+const b = await chromium.launch({ channel: process.env.CHROME || "chrome" });
+const p = await b.newPage({
   viewport: { width: 1360, height: 900 },
   locale: "zh-CN",
 });
 const errors = [];
+p.setDefaultTimeout(4000);
 p.on("pageerror", (e) => errors.push(e.message));
-p.on("dialog", (d) => d.accept());
-p.setDefaultTimeout(5000);
-const click = (name) => p.getByRole("button", { name, exact: true }).click();
+const click = (name) =>
+  p.getByRole("button", { name, exact: true }).first().click();
 const see = (text) => p.getByText(text, { exact: true }).first().waitFor();
-const shot = async (name) => {
-  await p.mouse.move(1, 1);
-  await p.waitForTimeout(240);
+async function shot(name) {
+  await p.mouse.move(0, 0);
+  await p.waitForTimeout(280);
   if (process.env.SHOTS)
     await p.screenshot({
       path: process.env.SHOTS + "/" + name + ".png",
       fullPage: true,
     });
-};
-const firstRun = async () => (await json("runs")).at(-1);
-try {
-  await p.goto(url);
-  await see("本地演示");
-  assert.equal(
-    (await json("specs")).length,
-    0,
-    "Use a fresh demo server on port 8784",
-  );
-  await shot("home");
-  await click("运行记录");
-  await see("还没有运行记录");
-  await click("审批队列");
-  await see("暂无审批记录");
-  await click("简报工作室");
-  await click("生成草稿");
-  await see("请先描述需要生成的简报");
-  await p.getByLabel("使用示例").selectOption({ index: 1 });
-  await click("生成草稿");
-
-  await p.waitForFunction(
-    () => document.querySelector("input[maxlength]").value.length > 0,
-  );
-  await p.getByLabel("简报名称").fill("人工智能行业日报");
-  const cron = p.getByLabel("执行计划");
-  await cron.fill("0 25 * * *");
-  await click("保存并校验");
-  await p.getByText("请输入有效的五段 Cron", { exact: false }).waitFor();
-  await cron.fill("0 8 * * *");
-  await click("保存并校验");
-  await see("校验通过");
-  await shot("studio");
-  await click("试运行");
-  await see("试运行预览 · 不投递、不计费");
-  assert.equal((await json("runs")).length, 0);
-  await click("关闭预览");
+}
+const json = (path) =>
+  p.evaluate(async (path) => {
+    const r = await fetch("/api/" + path, {
+      headers: { "X-Auth-Token": localStorage.getItem("agentforge_token") },
+    });
+    if (!r.ok) throw Error("request failed " + path);
+    return r.json();
+  }, path);
+const nav = (name) =>
+  p.locator(".side nav a").filter({ hasText: name }).click();
+const idle = () => p.locator(".loading").waitFor({ state: "hidden" });
+async function login(role) {
+  await see("登录本地工作区");
+  await p.locator(".demo-accounts button").filter({ hasText: role }).click();
+  await click("登录");
+  await p.locator(".side").waitFor();
+  await idle();
+}
+async function account() {
+  await p
+    .locator(".identity button:visible,.round.mobile:visible")
+    .first()
+    .click();
+}
+async function logout() {
+  await account();
+  await click("退出登录");
+}
+async function refresh() {
+  await account();
+  await click("刷新数据");
+  await idle();
+}
+const confirm = () => p.locator("[role=alertdialog] button").last().click();
+async function publish() {
   await click("发布版本");
+  await confirm();
   await click("立即运行");
   await see("运行时间线");
-  await shot("runs");
-  const run = await firstRun();
-  assert.equal(run.state, "awaiting_approval");
-  assert.equal(
-    (await json("runs/" + run.id + "/trace")).tool_calls.some(
-      (t) => t.tool === "send_digest",
-    ),
-    false,
+}
+async function size(width, name) {
+  await p.setViewportSize({ width, height: 844 });
+  await idle();
+  await p.waitForTimeout(160);
+  const extra = await p.evaluate(
+    () =>
+      Math.max(
+        document.documentElement.scrollWidth,
+        document.querySelector(".content")?.scrollWidth || 0,
+      ) - innerWidth,
   );
+  assert.ok(extra <= 1, name + " overflow " + extra);
+}
+try {
+  await p.goto(url);
+  await see("登录本地工作区");
+  await shot("login");
+  await login("普通用户");
+  assert.equal((await json("specs")).length, 0, "Use a new, empty database");
+  await shot("home");
+  await click("创建简报");
+  await click("生成草稿");
+  await see("请先描述需要生成的简报");
+  await click("AI 行业日报");
+  await click("生成草稿");
+  await p.getByLabel("简报名称", { exact: true }).fill("人工智能行业日报");
+  await p.getByLabel("重复频率").selectOption("monthly");
+  await p.getByLabel("执行时间").fill("07:30");
+  await p.getByText(/跨日后无法/).waitFor();
+  await p.getByLabel("执行时间").fill("08:30");
+  await p.getByLabel("重复频率").selectOption("weekly");
+  for (const name of ["周二", "周三", "周四", "周五"]) {
+    const el = p.getByRole("button", { name, exact: true });
+    if ((await el.getAttribute("aria-pressed")) === "true") await el.click();
+  }
+  await p.locator(".next-times time").nth(2).waitFor();
+  await shot("config");
+  await size(390, "plan");
+  await shot("plan-mobile");
+  await size(1360, "plan");
+  await see("已暂存到此浏览器");
+  await p.reload();
+  await click("恢复草稿");
+  await p.locator(".next-times time").nth(2).waitFor();
+  await click("保存并预览");
+  await see("试运行预览");
+  await see("离线模拟 · 示例数据");
+  assert.equal((await json("specs"))[0].schedule, "30 0 * * 1");
+  assert.equal((await json("runs")).length, 0);
+  await shot("studio");
+  await publish();
+  await shot("runs");
   await click("前往审批");
+  await see("简报预览");
+  assert.equal(
+    await p
+      .locator(".records button:not(:disabled)")
+      .filter({ hasText: "批准投递" })
+      .count(),
+    0,
+  );
+  await logout();
+  await login("审批人员");
   await see("批准投递");
-  await shot("approvals");
+  await p.locator(".toast").first().waitFor({ state: "hidden", timeout: 6000 });
+  await shot("approve");
   await click("快照对比");
-
-  await p.locator(".plus").waitFor();
   await shot("diff");
   await click("批准投递");
-  await see("已投递");
-  assert.equal((await firstRun()).state, "delivered");
+  await confirm();
+  await idle();
+  const run = (await json("runs")).at(-1);
+  assert.equal(run.state, "delivered");
   assert.equal(
     (await json("runs/" + run.id + "/trace")).tool_calls.filter(
       (t) => t.tool === "send_digest",
     ).length,
     1,
   );
-  await click("简报工作室");
-  await p.getByLabel("简报名称").fill("人工智能行业动态");
+  await logout();
+  await login("系统管理员");
+  await click("切换外观");
+  await p.locator(".toast").first().waitFor({ state: "hidden", timeout: 6000 });
+  await shot("night");
+  await click("切换外观");
+  await nav("我的简报");
+  await p.locator(".brief-entry").first().click();
+  await click("编辑配置");
+  await p.getByLabel("简报名称", { exact: true }).fill("行业新闻");
   await click("保存草稿");
-  await click("校验简报");
-  await click("发布版本");
-  await click("立即运行");
+  await confirm();
+  await click("校验并预览");
+  await publish();
   await click("前往审批");
   await click("拒绝");
-  await see("已拒绝");
-  assert.equal((await firstRun()).state, "rejected");
-  assert.equal((await firstRun()).spec_version, 2);
-  await click("简报工作室");
+  await confirm();
+  await idle();
+  assert.equal((await json("runs")).at(-1).state, "rejected");
+  await nav("我的简报");
+  await p.locator(".brief-entry").first().click();
   await p.getByLabel("历史版本").selectOption("1");
-  await see("打开最新版本");
   await click("打开最新版本");
   await click("立即运行");
   await click("前往审批");
   await see("批准投递");
-  await p.route("**/api/approvals", async (route) => {
-    const response = await route.fetch();
-    const data = await response.json();
-    data.at(-1).expires_at = "2020-01-01T00:00:00Z";
-    await route.fulfill({ response, json: data });
-  });
-  await click("刷新数据");
-  await see("已过期");
-  assert.equal(await p.getByText("批准投递").count(), 0);
+  for (const [field, value] of [
+    ["expires_at", "2020-01-01T00:00:00Z"],
+    ["recipient", "unverified"],
+  ]) {
+    await p.route("**/api/approvals", async (route) => {
+      const response = await route.fetch();
+      const data = await response.json();
+      data.at(-1)[field] = value;
+      await route.fulfill({ response, json: data });
+    });
+    await refresh();
+    if (field === "expires_at") {
+      await see("已过期");
+      assert.equal(await p.getByText("批准投递", { exact: true }).count(), 0);
+    } else {
+      await p
+        .getByText(/不匹配|无法核验/)
+        .first()
+        .waitFor();
+      assert.ok(await p.getByRole("button", { name: "批准投递" }).isDisabled());
+    }
+    await p.unrouteAll();
+    await refresh();
+    await see("批准投递");
+  }
   await p.route("**/api/runs", (r) =>
     r.fulfill({ status: 503, json: { detail: "offline" } }),
   );
-  await click("刷新数据");
+  await refresh();
   await p.getByText(/服务暂不可用/).waitFor();
   await p.unrouteAll();
-  await click("刷新数据");
-  await see("批准投递");
-  await p.route("**/api/approvals", async (route) => {
-    const response = await route.fetch();
-    const data = await response.json();
-    data.at(-1).recipient = "unverified";
-    await route.fulfill({ response, json: data });
-  });
-  await click("刷新数据");
-  await p.getByText(/审批与运行记录不匹配/).waitFor();
-  assert.equal(
-    await p.getByRole("button", { name: "批准投递" }).isDisabled(),
-    true,
-  );
-  await p.unrouteAll();
-  await click("刷新数据");
-  await p.setViewportSize({ width: 390, height: 844 });
-  for (const name of ["审批队列", "运行记录", "简报工作室"]) {
-    await p.locator("nav button").filter({ hasText: name }).click();
-    await p.locator(".loading").waitFor({ state: "hidden" });
-    assert.equal(
-      await p.evaluate(
-        () => document.documentElement.scrollWidth <= innerWidth,
-      ),
-      true,
-      name,
-    );
+  await refresh();
+  await nav("今天");
+  await shot("today");
+  await click("通知中心");
+  await click("关闭面板");
+  await p.waitForTimeout(80);
+  await p.keyboard.press("Control+k");
+  await p.locator("dialog input").fill("行业");
+  await p.keyboard.press("Escape");
+  for (const w of [320, 390, 768, 1024, 1280, 1440]) {
+    for (const tab of ["我的简报", "审批", "运行记录", "今天"]) {
+      await nav(tab);
+      await size(w, tab);
+    }
+    if (w === 390) await shot("mobile");
   }
-  await shot("mobile");
-  await click("归档");
-  await see("已归档");
-  assert.equal((await firstRun()).state, "cancelled");
+  await p.locator(".manage button").filter({ hasText: "系统中心" }).click();
+  await click("手动备份");
+  await p
+    .getByText(/已创建备份/)
+    .first()
+    .waitFor();
+  await shot("system");
+  await size(390, "system");
+  await account();
+  await p.locator("dialog button").filter({ hasText: "模型设置" }).click();
+  await see("模型与 API");
+  await size(390, "model");
+  if (process.env.LIVE_NEWS === "1") {
+    assert.equal((await json("model")).api_key_set, false);
+    await size(1360, "model");
+    await nav("今天");
+    await testNews();
+  }
   assert.deepEqual(errors, []);
   console.log(
-    "PASS: validation, publish, trace, diff, approve, revision, reject, history, expired & offline fixtures, 390px layout",
+    "PASS: three roles, drafts, scheduling, versions, approval, failure states, backups and responsive layouts",
   );
 } catch (e) {
-  console.error((await p.locator("body").innerText()).slice(0, 1200), errors);
+  await shot("failure");
+  console.error((await p.locator("body").innerText()).slice(0, 700), errors);
   throw e;
 } finally {
-  await browser.close();
+  await b.close();
+}
+
+async function testNews() {
+  p.setDefaultTimeout(75000);
+  const before = (await json("runs")).length;
+  await click("创建简报");
+  await p
+    .getByLabel("简报需求")
+    .fill("工作日早上8：30汇报人工智能领域热门新闻");
+  await click("生成草稿");
+  await click("联网采集");
+  assert.equal(await p.getByLabel("搜索关键词").inputValue(), "人工智能");
+  const time = await p.getByLabel("执行时间").inputValue();
+  assert.equal(time, "08:30");
+  await size(390, "live config");
+  await shot("news-mobile");
+  await size(1360, "live config");
+  await shot("news-config");
+  await click("保存并预览");
+  await see("试运行预览");
+  await idle();
+  const digest = p.locator(".digest-reader").first();
+  await digest.waitFor({ timeout: 4000 });
+  const links = await digest
+    .locator("a")
+    .evaluateAll((links) => links.map((a) => a.href));
+  console.log(
+    "news",
+    links.map((a) => new URL(a).hostname),
+  );
+  assert.ok(links.length > 0 && links.length <= 5);
+  assert.equal(new Set(links).size, links.length);
+  assert.ok(
+    links.every((a) => a.startsWith("https://") && !a.includes("example.com")),
+  );
+  assert.equal((await json("runs")).length, before);
+  assert.ok((await digest.innerText()).includes("未配置 API Key"));
+  await digest.scrollIntoViewIfNeeded();
+  await shot("news-preview");
+  if (process.env.SHOTS)
+    await digest.screenshot({ path: process.env.SHOTS + "/detail-news.png" });
+  await size(390, "live preview");
+  await digest.scrollIntoViewIfNeeded();
+  await shot("news-brief-mobile");
+  await size(1360, "live preview");
+  await publish();
+  await idle();
+  await click("前往审批");
+  await see("简报预览");
+  assert.equal((await json("runs")).length, before + 1);
+  assert.ok((await p.locator(".digest-reader .news-link").count()) > 0);
+  await shot("news-record");
+  assert.deepEqual(errors, []);
+  console.log("PASS: live feeds, isolated test, citations and approval");
 }

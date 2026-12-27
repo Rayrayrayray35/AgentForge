@@ -10,9 +10,9 @@ from uuid import uuid4
 
 from app.models.schemas import RunState, ToolName
 from app.services.audit import AuditLogger, CostLedger, TraceStore
+from app.services.briefing import offline_digest, online_digest
 from app.services.clock import ensure_utc, utcnow
 from app.services.delivery import ApprovalService, DeliveryService
-from app.services.model_client import ModelAPIError, ModelClient
 from app.services.policy import MAX_RUN_COST_USD, PolicyEngine
 from app.tools.errors import (
     ToolError,
@@ -23,6 +23,7 @@ from app.tools.errors import (
     ToolValidationError,
 )
 from app.tools.gateway import TOOL_COSTS_USD, ToolGateway
+from app.tools.news import NewsCollector
 
 MAX_STEPS = 8
 MAX_TOOL_CALLS = 6
@@ -254,6 +255,7 @@ class RunOrchestrator:
         allowed_domains: list[str] | None,
         blocked_domains: list[str] | None,
         spec_version: int,
+        news: NewsCollector | None = None,
     ) -> dict[str, Any]:
         budget.charge_step()
         while True:
@@ -268,6 +270,7 @@ class RunOrchestrator:
                     allowed_domains=allowed_domains,
                     blocked_domains=blocked_domains,
                     spec_version=spec_version,
+                    **({"news": news} if news else {}),
                 )
                 budget.charge_cost(float(result.get("cost_usd", 0.0)))
                 return result
@@ -334,127 +337,6 @@ class RunOrchestrator:
             current = json.dumps(observations, sort_keys=True, ensure_ascii=False, default=str)
             return {"previous": previous, "current": current, "source_id": spec_id}
         raise ValueError(f"tool cannot be planned directly: {tool.value}")
-
-    def _synthesize_with_model(
-        self,
-        *,
-        name: str,
-        prompt: str,
-        observations: list[dict[str, Any]],
-        sources: list[str],
-        cost_usd: float,
-        spec_version: int,
-    ) -> str | None:
-        if not self.model_config.get("api_key"):
-            return None
-        try:
-            client = ModelClient(self.model_config)
-            response = client.chat(
-                [
-                    {
-                        "role": "system",
-                        "content": (
-                            "You write a concise recurring briefing. Use ONLY the supplied observations. "
-                            "Do not invent facts or sources. Output Markdown with: title, Highlights, Sources, "
-                            "Cost (estimated tool cost), and Spec version. If evidence is missing, say so plainly."
-                        ),
-                    },
-                    {
-                        "role": "user",
-                        "content": json.dumps(
-                            {
-                                "name": name,
-                                "request": prompt,
-                                "observations": observations,
-                                "sources": sources[:10],
-                                "estimated_tool_cost_usd": cost_usd,
-                                "spec_version": spec_version,
-                            },
-                            ensure_ascii=False,
-                            default=str,
-                        )[:20000],
-                    },
-                ],
-                temperature=0.2,
-                max_tokens=1800,
-            )
-            return response.content.strip() or None
-        except (ModelAPIError, OSError, ValueError):
-            return None
-
-    def _synthesize_digest(
-        self,
-        *,
-        name: str,
-        prompt: str,
-        spec_id: str,
-        spec_version: int,
-        observations: list[dict[str, Any]],
-        sources: list[str],
-        cost_usd: float,
-    ) -> str:
-        lines = [f"# {name or spec_id}", "", prompt.strip() or "Recurring briefing.", "", "## Highlights"]
-        if not observations:
-            lines.append("- No tool observations were produced.")
-        for item in observations:
-            tool = item["tool"]
-            observation = item["observation"]
-            if tool == ToolName.SEARCH_WEB.value and isinstance(observation, dict):
-                for result in (observation.get("results") or [])[:3]:
-                    if isinstance(result, dict):
-                        lines.append(
-                            f"- {result.get('title', 'Result')}: {result.get('snippet', '')} "
-                            f"({result.get('url', '')})"
-                        )
-            elif tool == ToolName.FETCH_PAGE.value and isinstance(observation, dict):
-                lines.append(
-                    f"- Fetched {observation.get('title', observation.get('url', 'page'))}: "
-                    f"{str(observation.get('text', ''))[:300]}"
-                )
-            elif tool == ToolName.READ_FEED.value and isinstance(observation, dict):
-                for entry in (observation.get("entries") or [])[:3]:
-                    if isinstance(entry, dict):
-                        lines.append(
-                            f"- {entry.get('title', 'Entry')}: {entry.get('summary', '')} "
-                            f"({entry.get('url', '')})"
-                        )
-            elif tool == ToolName.PARSE_DOCUMENT.value and isinstance(observation, dict):
-                lines.append(
-                    f"- Document {observation.get('document_ref', '')}: "
-                    f"{str(observation.get('text', ''))[:300]}"
-                )
-            elif tool == ToolName.DIFF_SNAPSHOT.value and isinstance(observation, dict):
-                lines.append(
-                    f"- Snapshot changed: {bool(observation.get('changed'))} "
-                    f"(+{len(observation.get('added') or [])}/-{len(observation.get('removed') or [])})"
-                )
-            else:
-                lines.append(f"- {tool}: {json.dumps(observation, sort_keys=True, default=str)[:300]}")
-        lines.extend(["", "## Sources"])
-        if sources:
-            lines.extend(f"- {url}" for url in sources[:10])
-        else:
-            lines.append("- None")
-        lines.extend(
-            [
-                "",
-                "## Cost",
-                f"Estimated tool cost: ${cost_usd:.4f}",
-                "",
-                f"Spec version: v{spec_version}",
-            ]
-        )
-        model_digest = self._synthesize_with_model(
-            name=name,
-            prompt=prompt,
-            observations=observations,
-            sources=sources,
-            cost_usd=cost_usd,
-            spec_version=spec_version,
-        )
-        if model_digest:
-            return model_digest
-        return "\n".join(lines).strip() + "\n"
 
     def _finalize(
         self,
@@ -600,6 +482,13 @@ class RunOrchestrator:
         )
         has_send_digest = ToolName.SEND_DIGEST in declared_tools
 
+        news = None
+        if getattr(spec, "news_mode", "offline") == "online":
+            news = NewsCollector(spec, started_at, effective_allowed, effective_blocked)
+            sequence = (ToolName.SEARCH_WEB, ToolName.READ_FEED, ToolName.FETCH_PAGE,
+                        ToolName.DIFF_SNAPSHOT, ToolName.SEND_DIGEST)
+            declared_tools = [t for t in sequence if t in declared_tools]
+        trace["news_mode"] = "online" if news else "offline"
         self.gateway.begin_run(trace_id)
         self.audit.emit(
             trace_id,
@@ -636,17 +525,24 @@ class RunOrchestrator:
             for tool in declared_tools:
                 if tool == ToolName.SEND_DIGEST:
                     continue
-                args = self._build_tool_args(
-                    tool,
-                    spec_id=resolved_id,
-                    spec_version=resolved_version,
-                    name=name,
-                    prompt=prompt,
-                    observations=observations,
-                    search_urls=search_urls,
-                    previous_snapshot=previous_snapshot,
-                    allowed_domains=effective_allowed,
-                )
+                if news and tool != ToolName.DIFF_SNAPSHOT:
+                    args = news.plan(tool)
+                    if not args:
+                        continue
+                else:
+                    if news and not news.items:
+                        break
+                    args = self._build_tool_args(
+                        tool,
+                        spec_id=resolved_id,
+                        spec_version=resolved_version,
+                        name=name,
+                        prompt=prompt,
+                        observations=observations,
+                        search_urls=search_urls,
+                        previous_snapshot=previous_snapshot,
+                        allowed_domains=effective_allowed,
+                    )
                 result = self._call_tool_with_retries(
                     tool,
                     args,
@@ -655,8 +551,11 @@ class RunOrchestrator:
                     allowed_domains=effective_allowed,
                     blocked_domains=effective_blocked,
                     spec_version=resolved_version,
+                    news=news,
                 )
                 observation = result.get("observation")
+                if news and tool != ToolName.DIFF_SNAPSHOT:
+                    news.accept(observation)
                 observations.append({"tool": tool.value, "observation": observation})
                 if tool == ToolName.SEARCH_WEB and isinstance(observation, dict):
                     for item in observation.get("results") or []:
@@ -724,6 +623,14 @@ class RunOrchestrator:
         for url in search_urls:
             if url not in sources:
                 sources.append(url)
+        if news:
+            articles = news.selected()
+            if not articles:
+                trace["error"] = ("没有采集到符合条件的新闻。请检查网络，扩大时间范围或调整关键词。"
+                                  + " ".join(news.warnings))
+                self.audit.emit(trace_id, "run.failed", reason=trace["error"], spec_id=resolved_id)
+                return self._finalize(trace, state=RunState.FAILED, budget=budget, trace_id=trace_id)
+            sources = [row["url"] for row in articles]
         source_domain_set = set(source_domains or [])
         for url in sources:
             try:
@@ -733,15 +640,14 @@ class RunOrchestrator:
             if host:
                 source_domain_set.add(host)
 
-        digest = self._synthesize_digest(
-            name=name,
-            prompt=prompt,
-            spec_id=resolved_id,
-            spec_version=resolved_version,
-            observations=observations,
-            sources=sources,
-            cost_usd=budget.cost_usd,
-        )
+        if news:
+            digest, ai_used = online_digest(news, articles, dict(self.model_config), spec.use_ai)
+            degraded_run = degraded_run or bool(news.warnings)
+            trace["news"] = {"count": len(articles), "ai_used": ai_used, "warnings": news.warnings,
+                             "providers": sorted({row["via"] for row in articles})}
+            self.audit.emit(trace_id, "news.collected", **trace["news"])
+        else:
+            digest = offline_digest(name, prompt, observations)
         outbound_cost = round(
             budget.cost_usd + TOOL_COSTS_USD[ToolName.SEND_DIGEST], 6
         )

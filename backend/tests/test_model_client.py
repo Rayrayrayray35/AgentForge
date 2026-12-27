@@ -25,7 +25,7 @@ class FakeHTTPResponse:
     def __init__(self, payload: dict):
         self._payload = payload
 
-    def read(self) -> bytes:
+    def read(self, size=-1) -> bytes:
         return json.dumps(self._payload).encode("utf-8")
 
     def __enter__(self):
@@ -149,7 +149,7 @@ def test_draft_route_uses_saved_model_config(monkeypatch):
     monkeypatch.setattr(ModelClient, "chat", fake_chat)
     try:
         with TestClient(app) as client:
-            response = client.post("/api/specs/draft", json={"prompt": "每天早上汇总 AI 新闻"})
+            response = client.post("/api/specs/draft", json={"prompt": "每天早上汇总 AI 新闻", "news_mode": "online"})
             assert response.status_code == 200
             assert response.json()["name"] == "Model Briefing"
     finally:

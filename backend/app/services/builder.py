@@ -77,7 +77,7 @@ class DraftProvider(Protocol):
     def draft(self, prompt: str) -> SpecDraft: ...
 
 
-def schedule_for(text: str) -> str:
+def schedule_for(text: str, *, beijing: bool = False) -> str:
     """Extract a conservative subset of monthly/weekly/daily schedules in UTC."""
     days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
     monthly = re.search(r"每月\s*(\d{1,2})\s*[日号]", text)
@@ -108,12 +108,14 @@ def schedule_for(text: str) -> str:
             hour = 0
     if hour > 23 or minute > 59:
         raise ValueError("请检查时间，小时范围为 0–23，分钟范围为 0–59")
-    if "北京时间" in text:
+    if "北京时间" in text or (beijing and not re.search(r"UTC|GMT|世界时", text, re.IGNORECASE)):
         if hour < 8:
             if is_monthly:
                 if day.isdigit():
                     if int(day) == 1:
                         raise ValueError("每月1日北京时间凌晨会跨月，请改用 08:00 或之后")
+                    if int(day) > 28:
+                        raise ValueError("月末凌晨跨日后可能在短月误执行，请改用北京时间 08:00 或之后")
                     day = str(int(day) - 1)
             else:
                 day = "0-4" if day == "1-5" else str(int(day) - 1) if day.isdigit() else day
@@ -139,7 +141,7 @@ class BuilderAgent:
     def __init__(self, provider: DraftProvider | None = None):
         self.provider = provider
 
-    def draft(self, prompt: str) -> SpecDraft:
+    def draft(self, prompt: str, *, beijing: bool = False) -> SpecDraft:
         text = prompt.strip()
         if not _is_in_scope(text):
             raise OutOfScopeError(OUT_OF_SCOPE_MESSAGE)
@@ -161,7 +163,7 @@ class BuilderAgent:
         return SpecDraft(
             name=name,
             prompt=text or "Describe a recurring briefing.",
-            schedule=schedule_for(text),
+            schedule=schedule_for(text, beijing=beijing),
             tools=unique_tools,
             autonomy_level=1,
         )

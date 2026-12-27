@@ -3,8 +3,11 @@ from __future__ import annotations
 import json
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any
+
+from app.tools.ssrf import NoRedirect
 
 
 class ModelAPIError(ValueError):
@@ -40,7 +43,7 @@ class ModelClient:
     ) -> None:
         self.config = config
         self.timeout = timeout
-        self._opener = opener or urllib.request.urlopen
+        self._opener = opener or urllib.request.build_opener(NoRedirect()).open
 
     @property
     def endpoint(self) -> str:
@@ -85,16 +88,13 @@ class ModelClient:
         )
         try:
             with self._opener(request, timeout=self.timeout) as response:
-                raw_bytes = response.read()
-                status = getattr(response, "status", 200)
+                raw_bytes = response.read(1_000_001)
+                if len(raw_bytes) > 1_000_000:
+                    raise ModelAPIError("模型返回过大", category="parse")
         except urllib.error.HTTPError as exc:
-            body = ""
-            try:
-                body = exc.read().decode("utf-8", errors="replace")[:500]
-            except Exception:  # noqa: BLE001 - error body is best-effort
-                pass
+            exc.close()
             raise ModelAPIError(
-                f"模型 API 返回 HTTP {exc.code}: {body or exc.reason}",
+                f"模型 API 返回 HTTP {exc.code}",
                 category="http",
                 status_code=exc.code,
             ) from exc

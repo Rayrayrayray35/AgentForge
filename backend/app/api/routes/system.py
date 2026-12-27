@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 
 from app.api.routes import specs as specs_routes
 from app.services.runtime import get_runtime
+from app.services.scheduler import parse_cron
 from app.services.system_status import build_overview
 
 router = APIRouter(prefix="/system", tags=["system"])
@@ -82,3 +83,15 @@ def export_data(request: Request) -> JSONResponse:
             "Content-Disposition": "attachment; filename=agentforge-export.json"
         },
     )
+
+@router.get("/schedule-preview")
+def schedule_preview(cron: str) -> dict[str, list[datetime]]:
+    if len(cron) > 120:
+        raise HTTPException(422, "计划表达式过长")
+    try:
+        times = parse_cron(cron).upcoming(datetime.now(UTC))
+    except (ValueError, OverflowError) as exc:
+        raise HTTPException(422, "请检查计划中的时间、日期和星期范围") from exc
+    if not times:
+        raise HTTPException(422, "计划没有有效的执行日期，请调整月份或日期")
+    return {"times": times}

@@ -1,3 +1,4 @@
+import { DigestPreview } from "./DigestPreview";
 import { useEffect, useState } from "react";
 import {
   Inbox,
@@ -22,13 +23,7 @@ import {
   type Spec,
 } from "./api/client";
 import { labels, StateBadge, money, time, type Act } from "./shared";
-import {
-  CopyButton,
-  Segmented,
-  Skeleton,
-  useConfirm,
-  useToast,
-} from "./ui";
+import { CopyButton, Segmented, Skeleton, useConfirm, useToast } from "./ui";
 
 interface Props {
   specs: Spec[];
@@ -81,24 +76,6 @@ function policyText(reason: string) {
         "L2 owner-only auto-delivery",
         "L2 已通过检查，仅向本人自动投递",
       ) || "未提供策略说明"
-  );
-}
-function Preview({ text }: { text: string }) {
-  return (
-    <div className="preview">
-      {text.split("\n").map((line, i) => {
-        if (line.startsWith("# ")) return <h3 key={i}>{line.slice(2)}</h3>;
-        if (line.startsWith("## "))
-          return <strong key={i}>{line.slice(3)}</strong>;
-        if (line.startsWith("- ") || line.startsWith("* "))
-          return (
-            <div className="preview-item" key={i}>
-              • {line.slice(2)}
-            </div>
-          );
-        return <div key={i}>{line || "\u00A0"}</div>;
-      })}
-    </div>
   );
 }
 function Diff({ diff }: { diff: Trace["diff"] }) {
@@ -261,7 +238,8 @@ export default function Records({
   const toast = useToast();
   const [selected, select] = useState(focus),
     [filter, setFilter] = useState("all"),
-    [query, setQuery] = useState("");
+    [query, setQuery] = useState(""),
+    [day, setDay] = useState("");
   const [data, setData] = useState<{
     key: string;
     trace?: Trace;
@@ -293,9 +271,19 @@ export default function Records({
         )
     : runs.map((r) => ({ id: r.id, r, a: undefined, state: r.state }));
   const needle = query.trim().toLowerCase();
-  const filtered = filter !== "all" || !!needle;
+  const filtered = filter !== "all" || !!needle || !!day;
   const visible = items.filter((i) => {
     if (filter !== "all" && i.state !== filter) return false;
+    if (day) {
+      const start = i.r?.started_at || i.r?.scheduled_at;
+      if (
+        !start ||
+        new Date(start).toLocaleDateString("sv-SE", {
+          timeZone: "Asia/Shanghai",
+        }) !== day
+      )
+        return false;
+    }
     if (!needle) return true;
     const r = i.r;
     const a = i.a;
@@ -372,8 +360,7 @@ export default function Records({
       choice === "approve"
         ? {
             title: "批准并投递？",
-            message:
-              "确认批准向 " + approval.recipient + " 模拟投递这份简报？",
+            message: "确认批准向 " + approval.recipient + " 模拟投递这份简报？",
             confirmLabel: "批准投递",
             tone: "primary",
           }
@@ -385,6 +372,10 @@ export default function Records({
           },
     );
     if (!ok) return;
+    if (expiry(approval, Date.now()) !== "pending") {
+      await act("刷新中", refresh);
+      return;
+    }
     select(approval.id);
     await act("提交审批", async () => {
       try {
@@ -392,7 +383,10 @@ export default function Records({
       } finally {
         await refresh();
       }
-      toast(choice === "approve" ? "已批准投递" : "已拒绝简报", "success");
+      toast(
+        choice === "approve" ? "审批已提交，请核对投递结果" : "已拒绝简报",
+        "success",
+      );
     });
   }
   const statuses = [
@@ -410,6 +404,7 @@ export default function Records({
     })),
   ];
   const clearFilters = () => {
+    setDay("");
     setFilter("all");
     setQuery("");
     select("");
@@ -435,6 +430,14 @@ export default function Records({
       </div>
       {items.length > 0 && (
         <div className="records-toolbar">
+          <label className="date-filter">
+            北京日期
+            <input
+              type="date"
+              value={day}
+              onChange={(e) => setDay(e.target.value)}
+            />
+          </label>
           <div className="search-field">
             <Search />
             <input
@@ -492,10 +495,10 @@ export default function Records({
           <button
             onClick={() => {
               if (filtered) clearFilters();
-              else go(0);
+              else go(6);
             }}
           >
-            {filtered ? "清除筛选" : "前往工作室"}
+            {filtered ? "清除筛选" : "我的简报"}
             <ArrowRight />
           </button>
         </section>
@@ -512,12 +515,16 @@ export default function Records({
             <div className="list-rows">
               {visible.map((i) => (
                 <button
-                  className={
-                    "list-row" + (active.id === i.id ? " chosen" : "")
-                  }
+                  className={"list-row" + (active.id === i.id ? " chosen" : "")}
                   key={i.id}
                   onClick={() => {
                     select(i.id);
+                    if (matchMedia("(max-width:760px)").matches)
+                      requestAnimationFrame(() =>
+                        document
+                          .querySelector(".records .detail")
+                          ?.scrollIntoView({ block: "start" }),
+                      );
                     setView("preview");
                   }}
                 >
@@ -555,9 +562,23 @@ export default function Records({
                 <div className="trace-line">
                   <span className="eyebrow">Trace ID</span>
                   <code>{r.trace_id}</code>
-                  <CopyButton value={r.trace_id} compact title="复制 Trace ID" />
+                  <CopyButton
+                    value={r.trace_id}
+                    compact
+                    title="复制 Trace ID"
+                  />
                 </div>
-                {r.error && <p className="notice">{r.error}</p>}
+                {r.error && (
+                  <p className="notice">
+                    {r.state === "rejected"
+                      ? "本期已被拒绝，不会投递。"
+                      : r.state === "expired"
+                        ? "审批已过期，需要重新运行。"
+                        : r.state === "cancelled"
+                          ? "本次运行已取消。"
+                          : r.error}
+                  </p>
+                )}
                 {data?.key !== key ? (
                   <Skeleton lines={5} />
                 ) : !trace ? (
@@ -577,7 +598,19 @@ export default function Records({
                       </div>
                       <div className="meta-row">
                         <span>截止时间</span>
-                        <span>{time(a.expires_at)}</span>
+                        <span>
+                          {time(a.expires_at)}
+                          {a.expires_at &&
+                            active.state === "pending" &&
+                            " · 剩余 " +
+                              Math.max(
+                                1,
+                                Math.ceil(
+                                  (Date.parse(a.expires_at) - now) / 60000,
+                                ),
+                              ) +
+                              " 分钟"}
+                        </span>
                       </div>
                       <div className="meta-row">
                         <span>运行状态</span>
@@ -633,7 +666,7 @@ export default function Records({
                             />
                           )}
                         </div>
-                        <Preview text={a.preview || "暂无预览"} />
+                        <DigestPreview text={a.preview || "暂无预览"} />
                       </div>
                     ) : (
                       <Diff diff={trace.diff} />
@@ -643,13 +676,11 @@ export default function Records({
                         当前账号没有审批权限，请切换到审批人员或管理员账号处理。
                       </p>
                     )}
-                    {active.state === "pending" &&
-                      canApprove &&
-                      !canDecide && (
-                        <p className="notice">
-                          审批与运行记录不匹配或已失效，无法操作。请刷新数据。
-                        </p>
-                      )}
+                    {active.state === "pending" && canApprove && !canDecide && (
+                      <p className="notice">
+                        审批与运行记录不匹配或已失效，无法操作。请刷新数据。
+                      </p>
+                    )}
                     <div className="actions row">
                       <button onClick={() => go(1, r.id)}>
                         运行详情

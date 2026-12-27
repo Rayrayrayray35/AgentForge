@@ -4,6 +4,7 @@ import ipaddress
 import socket
 from collections.abc import Callable, Iterable
 from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler
 
 from app.tools.errors import SSRFError
 
@@ -24,6 +25,11 @@ _BLOCKED_SUFFIXES = (
     ".home.arpa",
 )
 _CGNAT = ipaddress.ip_network("100.64.0.0/10")
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
 
 
 def _domain_matches(host: str, pattern: str) -> bool:
@@ -104,21 +110,13 @@ def _check_hostname_policy(
         raise SSRFError(f"domain is not in the allowlist: {host}")
 
 
-def validate_url(
+def validate_link(
     url: str,
     *,
     allowed_domains: Iterable[str] | None = None,
     blocked_domains: Iterable[str] | None = None,
-    resolver: Resolver | None = None,
 ) -> str:
-    """Validate a URL for outbound network access.
-
-    Only HTTPS on port 443 is accepted. Hostnames that are, or resolve to,
-    private, loopback, link-local, CGNAT, multicast or reserved addresses are
-    rejected. Every resolved address is checked so DNS pinning tricks with
-    mixed public/private answers fail closed.
-    """
-
+    """Validate syntax and host policy only. Never use this alone for network I/O."""
     if not isinstance(url, str):
         raise SSRFError("URL must be a string")
     if not url or not url.strip():
@@ -165,6 +163,32 @@ def validate_url(
     if _looks_like_numeric_host(host):
         raise SSRFError(f"ambiguous numeric hostname: {host}")
 
+    return candidate
+
+
+def validate_url(
+    url: str,
+    *,
+    allowed_domains: Iterable[str] | None = None,
+    blocked_domains: Iterable[str] | None = None,
+    resolver: Resolver | None = None,
+) -> str:
+    """Validate a URL for outbound network access.
+
+    Only HTTPS on port 443 is accepted. Hostnames that are, or resolve to,
+    private, loopback, link-local, CGNAT, multicast or reserved addresses are
+    rejected. Every resolved address is checked so DNS pinning tricks with
+    mixed public/private answers fail closed.
+    """
+
+    candidate = validate_link(url, allowed_domains=allowed_domains, blocked_domains=blocked_domains)
+    host = urlsplit(candidate).hostname.lower().rstrip(".")
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        pass
+    else:
+        return candidate
     resolve = resolver or _default_resolver
     try:
         addresses = resolve(host)

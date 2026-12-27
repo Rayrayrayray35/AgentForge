@@ -81,7 +81,8 @@ def build_notifications(
                         "title": "审批即将过期" if expiring else "有新的待审批运行",
                         "message": (
                             f"运行 {run.id[:8]} 等待审批；"
-                            f"截止 {_iso(expires_at) or '未知'}"
+                            f"截止 {ensure_utc(expires_at):%Y-%m-%d %H:%M} UTC"
+                            if expires_at else f"运行 {run.id[:8]} 等待审批"
                         ),
                         "run_id": run.id,
                         "approval_id": approval.id,
@@ -90,7 +91,7 @@ def build_notifications(
                 )
 
     error_runs = sorted(
-        (run for run in rt.runs.values() if run.error),
+        (run for run in rt.runs.values() if run.error and run.state in RETRYABLE_STATES),
         key=lambda r: ensure_utc(r.finished_at or r.started_at or now),
         reverse=True,
     )[:8]
@@ -100,7 +101,12 @@ def build_notifications(
                 "id": f"run:{run.id}",
                 "type": "run_failed",
                 "level": "error",
-                "title": f"任务{run.state.value}",
+                "title": {
+                    RunState.FAILED: "运行失败",
+                    RunState.DELIVERY_FAILED: "模拟投递失败",
+                    RunState.BUDGET_STOPPED: "已达到预算上限",
+                    RunState.EXPIRED: "审批已过期",
+                }.get(run.state, "运行异常"),
                 "message": f"{run.id[:8]}：{run.error}",
                 "run_id": run.id,
                 "category": classify_error(run.error),
@@ -154,7 +160,7 @@ def build_overview(rt: Any, store: Any | None = None) -> dict[str, Any]:
 
     recent_errors = []
     for run in sorted(
-        (item for item in rt.runs.values() if item.error),
+        (item for item in rt.runs.values() if item.error and item.state in RETRYABLE_STATES),
         key=lambda r: ensure_utc(r.finished_at or r.started_at or now),
         reverse=True,
     )[:10]:

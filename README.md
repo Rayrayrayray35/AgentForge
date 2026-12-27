@@ -4,7 +4,9 @@
 
 SAD（System Analysis and Design）课程项目。用户用自然语言描述一个周期性的信息简报需求，AgentForge 生成一份可检查、可验证、可版本化的 Agent Specification，并在**封闭的六工具目录**与**人工审批门**下运行。
 
-> **本机原型 0.2.0** 已集成运行分支与前端，提供 SQLite 存储、可开关定时、隔离试跑、审批与预算控制；模型设置页可保存 DeepSeek / 通义千问的模型、版本与 API 配置，并展示六工具与模型 API 的兼容性声明。系统中心提供本地角色登录、健康监控、通知、异常重试与备份恢复。外部来源和投递为模拟。[启动与复测](docs/ui/README.md) · [接口](docs/api-contract.md) · [逐项验收](docs/SAD-review.md)。下方分工与目标架构保留课程基线。
+> **[新版工作台](docs/ui/README.md)** 提供角色首页、四步创建、自动暂存、排程预览、通知与搜索。桌面版默认需要登录。模型设置支持实际外部调用，演示时请留空密钥。
+
+> **本机原型 0.2.0** 已集成运行分支与前端，提供 SQLite 存储、可开关定时、隔离试跑、审批与预算控制；模型设置页可保存 DeepSeek / 通义千问的模型、版本与 API 配置，并展示六工具与模型 API 的兼容性声明。系统中心提供本地角色登录、健康监控、通知、异常重试与备份恢复。可在离线模拟和联网新闻之间切换，支持真实搜索、订阅源采集与 AI 摘要。投递为模拟。[联网简报指南](docs/ui/README.md#联网新闻简报) · [启动与复测](docs/ui/README.md) · [接口](docs/api-contract.md) · [逐项验收](docs/SAD-review.md)。下方分工与目标架构保留课程基线。
 
 ## Team
 
@@ -20,7 +22,7 @@ SAD（System Analysis and Design）课程项目。用户用自然语言描述一
 
 | Workstream | Owner | Issue | 当前状态 |
 |---|---|---|---|
-| Backend / Spec & Builder | 杨哲骐 | [#1](https://github.com/Rayrayrayray35/AgentForge/issues/1) | 已有版本 API、校验、模板与适配器协议。待接入 PostgreSQL 和真实模型 |
+| Backend / Spec & Builder | 杨哲骐 | [#1](https://github.com/Rayrayrayray35/AgentForge/issues/1) | 已有版本 API、校验、模板与适配器协议。已接入模型客户端，待接入 PostgreSQL |
 | Runtime / Tools & Policy | 宋金昊 | [#2](https://github.com/Rayrayrayray35/AgentForge/issues/2) | 运行分支已集成，桌面版单进程调度与模拟投递通过测试 |
 | Frontend / UX | 丁子峻 | [#3](https://github.com/Rayrayrayray35/AgentForge/issues/3) | 本地三页、版本对比、试运行、审批与账本已联调 |
 

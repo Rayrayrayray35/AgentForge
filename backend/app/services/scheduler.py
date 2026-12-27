@@ -76,6 +76,27 @@ class CronSchedule:
         return True
 
 
+    def upcoming(self, after: datetime, count: int = 3) -> list[datetime]:
+        """Use matches() for date semantics and skip entire non-matching days."""
+        after = ensure_utc(after)
+        hours, minutes = sorted(self.hours), sorted(self.minutes)
+        first = after.replace(hour=hours[0], minute=minutes[0], second=0, microsecond=0)
+        result: list[datetime] = []
+        # Three leap days can be 16 years away across a non-leap century.
+        for offset in range(366 * 17):
+            day = first + timedelta(days=offset)
+            if not self.matches(day):
+                continue
+            for hour in hours:
+                for minute in minutes:
+                    instant = day.replace(hour=hour, minute=minute)
+                    if instant > after:
+                        result.append(instant)
+                        if len(result) == count:
+                            return result
+        return result
+
+
 def parse_cron(expression: str) -> CronSchedule:
     return CronSchedule(expression)
 

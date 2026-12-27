@@ -1,0 +1,255 @@
+"""No public network, persistent credentials or external billing required."""
+
+import io
+import json
+import socket
+import urllib.error
+import urllib.request
+from datetime import UTC, datetime, timedelta
+from email.utils import format_datetime
+from urllib.parse import quote
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.routes.specs import reset_spec_store
+from app.main import app
+from app.models.schemas import SpecDraft
+from app.services.model_client import ModelAPIError, ModelClient
+from app.services.runtime import get_runtime, reset_runtime
+from app.services.validator import SpecValidator
+from app.tools import news
+from app.tools.errors import ToolSecurityError
+
+ARTICLE = "https://www.ithome.com/1/034/246.htm"
+PROMPT = "工作日早上8：30汇报人工智能领域热门新闻"
+TOOLS = ["search_web", "read_feed", "fetch_page", "diff_snapshot", "send_digest"]
+
+
+def rss(now, link=ARTICLE, days=0, title="人工智能行业进展", summary="AI 行业测试材料"):
+    stamp = format_datetime(now - timedelta(days=days))
+    return f"""<rss><channel><item><title>{title}</title><link>{link}</link>
+    <description><![CDATA[<p>{summary}</p><script>bad()</script>]]></description>
+    <pubDate>{stamp}</pubDate></item></channel></rss>""".encode()
+
+
+@pytest.fixture(autouse=True)
+def workspace(tmp_path, monkeypatch):
+    monkeypatch.setattr(app.state, "db_path", tmp_path / "news.sqlite3", raising=False)
+    reset_runtime()
+    reset_spec_store()
+    yield
+    reset_runtime()
+    reset_spec_store()
+
+
+def create(client, **changes):
+    values = {
+        "name": "测试",
+        "prompt": PROMPT,
+        "tools": TOOLS,
+        "news_mode": "online",
+        "news_query": "人工智能",
+        **changes,
+    }
+    spec = client.post("/api/specs", json=values).raise_for_status().json()
+    path = "/api/specs/" + spec["id"]
+    assert client.post(path + "/validate").json()["valid"]
+    return path, spec["id"]
+
+
+def offline(*args, **kwargs):
+    pytest.fail("unexpected network or model access")
+
+
+def test_offline_default_for_old_versions_and_draft(monkeypatch):
+    monkeypatch.setattr(socket, "getaddrinfo", offline)
+    monkeypatch.setattr(ModelClient, "chat", offline)
+    monkeypatch.setattr(news, "download", offline)
+    with TestClient(app) as c:
+        get_runtime().change_model_config({"api_key": "test-only"})
+        draft = c.post(
+            "/api/specs/draft", json={"prompt": PROMPT, "timezone": "Asia/Shanghai"}
+        ).json()
+        assert draft["schedule"] == "30 0 * * 1-5"
+        assert draft["news_mode"] == "offline"
+        path, _ = create(c, news_mode="offline")
+        result = c.post(path + "/dry-run?version=1").json()
+        assert "离线模拟" in result["preview"]
+        assert "example.com" not in result["preview"]
+        assert not c.get("/api/runs").json()
+
+
+def test_date_topic_links_html_and_source_diversity():
+    now = datetime.now(UTC)
+
+    def parse(data):
+        return news.parse_feed(data, "IT之家", "人工智能", now - timedelta(days=3), now)
+
+    for data in [
+        rss(now, days=4),
+        rss(now, days=-1),
+        rss(now, link="http://example.com"),
+        rss(now, link="https://localhost/x"),
+        rss(now, title="其他无关资讯"),
+    ]:
+        assert parse(data) == []
+    with pytest.raises(ValueError, match="unsupported XML"):
+        parse(b"<!DOCTYPE x>" + rss(now))
+    row = parse(rss(now))[0]
+    assert row["snippet"] == "AI 行业测试材料"
+    assert (
+        news.article_link("http://www.bing.com/news/apiclick.aspx?url=" + quote(ARTICLE)) == ARTICLE
+    )
+    other = {**row, "title": "人工智能新品上市", "url": "https://www.ithome.com/1/035/212.htm"}
+    third = {
+        **row,
+        "title": "人工智能发表最新论文",
+        "source": "量子位",
+        "url": "https://www.qbitai.com/2026/12/23.html",
+    }
+    assert news.select_articles([row, other, third], 2) == [row, third]
+    assert news.select_articles([row, dict(row), {**row, "url": other["url"]}], 3) == [row]
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"news_query": ""},
+        {"news_query": "abc@example.com"},
+        {"news_query": "https://localhost"},
+        {"tools": ["parse_document", "search_web", "send_digest"]},
+        {"tools": ["fetch_page", "send_digest"]},
+    ],
+)
+def test_invalid_live_settings(changes):
+    data = {
+        "name": "testing",
+        "prompt": PROMPT,
+        "tools": TOOLS,
+        "news_mode": "online",
+        "news_query": "人工智能",
+        **changes,
+    }
+    assert not SpecValidator().validate(SpecDraft(**data)).valid
+
+
+def test_blocked_source_redirect_and_size(monkeypatch):
+    with pytest.raises(ToolSecurityError):
+        news.download(ARTICLE, 500, None, ["ithome.com"])
+    assert news.NoRedirect().redirect_request(None, None, 302, "", {}, "https://localhost") is None
+
+    class Opener:
+        def open(self, req, timeout):
+            out = io.BytesIO(b"a" * 51)
+            out.status = 200
+            return out
+
+    monkeypatch.setattr(news, "build_opener", lambda *_: Opener())
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_kw: [(0, 0, 0, 0, ("8.8.8.8", 443))])
+    with pytest.raises(ValueError, match="too large"):
+        news.download(ARTICLE, 50, None, None)
+
+
+def test_no_fake_results_or_approval_on_network_failure(monkeypatch):
+    def unavailable(*args):
+        raise TimeoutError
+
+    monkeypatch.setattr(news, "download", unavailable)
+    monkeypatch.setattr(ModelClient, "chat", offline)
+    with TestClient(app) as c:
+        path, sid = create(c)
+        result = c.post(path + "/dry-run?version=1").json()
+        assert result["state"] == "failed" and not result["preview"]
+        assert "没有采集到" in result["error"]
+        c.post(path + "/publish").raise_for_status()
+        assert c.post("/api/runs", json={"spec_id": sid}).json()["state"] == "failed"
+        assert not c.get("/api/approvals").json()
+
+
+@pytest.mark.parametrize("provider", ["deepseek", "qwen"])
+def test_real_client_contract_isolation_and_restart(monkeypatch, provider):
+    fetched = []
+    requests = []
+
+    def download(url, *_args):
+        fetched.append(url)
+        if url == ARTICLE:
+            return ("<p>" + "公开新闻正文。" * 15 + "</p>").encode()
+        return rss(datetime.now(UTC))
+
+    class Opener:
+        def open(self, request, timeout):
+            requests.append(request)
+            data = json.loads(request.data)
+            assert request.get_header("Authorization") == "Bearer fake-test-only"
+            assert "公开新闻正文" in data["messages"][1]["content"]
+            assert PROMPT not in str(data)
+            content = json.dumps(
+                {"overview": "本期导读", "items": [{"id": 1, "summary": "可核对的测试摘要"}]}
+            )
+            return io.BytesIO(json.dumps({"choices": [{"message": {"content": content}}]}).encode())
+
+    monkeypatch.setattr(news, "download", download)
+    monkeypatch.setattr(urllib.request, "build_opener", lambda *_: Opener())
+    with TestClient(app) as c:
+        settings = {
+            "provider": provider,
+            "api_key": "fake-test-only",
+            "model": "qwen-plus" if provider == "qwen" else "deepseek-chat",
+        }
+        c.put("/api/model", json=settings).raise_for_status()
+        path, sid = create(c)
+        result = c.post(path + "/dry-run?version=1").json()
+        assert "AI 简报" in result["preview"] and "可核对的测试摘要" in result["preview"]
+        assert result["preview"].count(ARTICLE) == 1
+        assert "fake-test-only" not in str(result)
+        assert len(fetched) == 5 and fetched[-1] == ARTICLE
+        assert all(quote(PROMPT) not in url for url in fetched)
+        assert not c.get("/api/runs").json() and not c.get("/api/approvals").json()
+        assert not get_runtime().orchestrator._snapshots
+        assert len(requests) == 1 and requests[0].full_url.endswith("/chat/completions")
+        assert ("dashscope" if provider == "qwen" else "deepseek") in requests[0].full_url
+        c.post(path + "/publish").raise_for_status()
+    with TestClient(app) as c:
+        assert c.get(path).json()["news_mode"] == "online"
+        run = c.post("/api/runs", json={"spec_id": sid}).json()
+        trace = c.get("/api/runs/" + run["id"] + "/trace").json()
+        assert trace["news"]["ai_used"] and len(requests) == 2
+        assert trace["sources"] == [ARTICLE] and "fake-test-only" not in str(trace)
+        assert "本期导读" in trace["approval"]["preview"]
+        c.post("/api/approvals/" + run["approval_id"] + "/approve").raise_for_status()
+
+
+@pytest.mark.parametrize("reason", ["missing", "invalid", "timeout", "disabled", "injection"])
+def test_model_fallback_keeps_evidence(monkeypatch, reason):
+    def download(url, *args):
+        if "bing" in url:
+            raise TimeoutError
+        return rss(datetime.now(UTC))
+
+    def chat(*args, **kwargs):
+        if reason in {"disabled", "missing"}:
+            pytest.fail("model should be disabled")
+        if reason == "timeout":
+            raise ModelAPIError("do-not-leak")
+        summary = "https://untrusted.invalid" if reason == "injection" else "摘要"
+        content = json.dumps(
+            {
+                "overview": "导读",
+                "items": [{"id": 1 if reason == "injection" else 9, "summary": summary}],
+            }
+        )
+        return type("Reply", (), {"content": content})
+
+    monkeypatch.setattr(news, "download", download)
+    monkeypatch.setattr(ModelClient, "chat", chat)
+    with TestClient(app) as c:
+        if reason != "missing":
+            get_runtime().change_model_config({"api_key": "fake-test-only"})
+        path, _ = create(c, use_ai=reason != "disabled", tools=["search_web", "send_digest"])
+        result = c.post(path + "/dry-run?version=1").json()
+        text = result["preview"]
+        assert "新闻摘录" in text and "必应新闻 暂不可用" in text and ARTICLE in text
+        assert "untrusted" not in text and "do-not-leak" not in text
+        assert "AI 简报" not in text and "example.com" not in text

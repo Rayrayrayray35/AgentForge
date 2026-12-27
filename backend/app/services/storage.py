@@ -117,7 +117,7 @@ class Store:
 
     def backup(self, label: str = "manual") -> dict:
         self.backup_dir.mkdir(parents=True, exist_ok=True)
-        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
+        stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S-%f")
         target = self.backup_dir / f"agentforge-{label}-{stamp}.sqlite3"
         dest = sqlite3.connect(target)
         try:
@@ -154,6 +154,9 @@ class Store:
             raise ValueError("备份文件不存在")
         source = sqlite3.connect(path)
         try:
+            if source.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+                raise ValueError("备份文件检查失败")
+            self.backup("before-restore")
             source.backup(self.db)
         finally:
             source.close()
