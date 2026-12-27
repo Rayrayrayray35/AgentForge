@@ -12,6 +12,7 @@ from app.models.schemas import RunState, ToolName
 from app.services.audit import AuditLogger, CostLedger, TraceStore
 from app.services.clock import ensure_utc, utcnow
 from app.services.delivery import ApprovalService, DeliveryService
+from app.services.model_client import ModelAPIError, ModelClient
 from app.services.policy import MAX_RUN_COST_USD, PolicyEngine
 from app.tools.errors import (
     ToolError,
@@ -184,6 +185,7 @@ class RunOrchestrator:
         allowed_domains: list[str] | None = None,
         blocked_domains: list[str] | None = None,
         max_cost_usd: float = MAX_COST_USD,
+        model_config: dict[str, str] | None = None,
         now: Callable[[], datetime] | None = None,
         retry_delay_seconds: float = 0.0,
         sleep: Callable[[float], None] = time.sleep,
@@ -214,6 +216,7 @@ class RunOrchestrator:
         self.allowed_domains = list(allowed_domains) if allowed_domains is not None else None
         self.blocked_domains = list(blocked_domains) if blocked_domains is not None else None
         self.max_cost_usd = max_cost_usd
+        self.model_config = dict(model_config or {})
         self.retry_delay_seconds = retry_delay_seconds
         self._sleep = sleep
         self._snapshots: dict[str, str] = {}
@@ -332,6 +335,53 @@ class RunOrchestrator:
             return {"previous": previous, "current": current, "source_id": spec_id}
         raise ValueError(f"tool cannot be planned directly: {tool.value}")
 
+    def _synthesize_with_model(
+        self,
+        *,
+        name: str,
+        prompt: str,
+        observations: list[dict[str, Any]],
+        sources: list[str],
+        cost_usd: float,
+        spec_version: int,
+    ) -> str | None:
+        if not self.model_config.get("api_key"):
+            return None
+        try:
+            client = ModelClient(self.model_config)
+            response = client.chat(
+                [
+                    {
+                        "role": "system",
+                        "content": (
+                            "You write a concise recurring briefing. Use ONLY the supplied observations. "
+                            "Do not invent facts or sources. Output Markdown with: title, Highlights, Sources, "
+                            "Cost (estimated tool cost), and Spec version. If evidence is missing, say so plainly."
+                        ),
+                    },
+                    {
+                        "role": "user",
+                        "content": json.dumps(
+                            {
+                                "name": name,
+                                "request": prompt,
+                                "observations": observations,
+                                "sources": sources[:10],
+                                "estimated_tool_cost_usd": cost_usd,
+                                "spec_version": spec_version,
+                            },
+                            ensure_ascii=False,
+                            default=str,
+                        )[:20000],
+                    },
+                ],
+                temperature=0.2,
+                max_tokens=1800,
+            )
+            return response.content.strip() or None
+        except (ModelAPIError, OSError, ValueError):
+            return None
+
     def _synthesize_digest(
         self,
         *,
@@ -394,6 +444,16 @@ class RunOrchestrator:
                 f"Spec version: v{spec_version}",
             ]
         )
+        model_digest = self._synthesize_with_model(
+            name=name,
+            prompt=prompt,
+            observations=observations,
+            sources=sources,
+            cost_usd=cost_usd,
+            spec_version=spec_version,
+        )
+        if model_digest:
+            return model_digest
         return "\n".join(lines).strip() + "\n"
 
     def _finalize(

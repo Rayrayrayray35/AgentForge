@@ -36,7 +36,7 @@ Examples of AI-assisted code that required correction after review:
 - **Iteration 2 — runtime branch:** scheduler, bounded orchestrator, gateway/SSRF, policy, approval/delivery, audit/cost/trace. Outcome: real runtime semantics and 88 tests.
 - **Iteration 3 — local prototype:** SQLite checkpoint, local scheduler toggle, version diffs, dry-run, approval binding, 93→134 tests. Outcome: repeatable single-machine demo.
 - **Iteration 4 — review fixes:** approval bypass closed, L2 clean-run gate enforced, UUID PII removed, scope guard added. Outcome: critical acceptance defects fixed with regression tests.
-- **Iteration 5 — operations and UI:** roles/login, system health/notifications/retry/backups, model configuration/compatibility matrix, iOS-style light UI. Outcome: current 147-test prototype.
+- **Iteration 5 — operations and UI:** roles/login, system health/notifications/retry/backups, model configuration/compatibility matrix, iOS-style light UI. Outcome: current 151-test prototype.
 
 ## 4. What worked
 

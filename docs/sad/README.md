@@ -2,7 +2,7 @@
 
 **2026-12-23 · 本机版 0.2.0 · [应用基线 531d457](https://github.com/Rayrayrayray35/AgentForge/commit/531d457ac0e42f97e7407c3da690df491d4a0545)**
 
-> **历史基线说明：** 本目录是 Part III 过程中期的验收快照（93 tests、范围拒绝 0/30、FR-01 未实现）。后续提交已补齐角色登录、范围守卫、系统中心、备份/恢复、模型配置与 iOS 风格前端；最新结果请以 [docs/final/](../final/README.md) 和刷新后的 `evidence/scope.csv`、`evidence/samples.csv` 为准（当前 147 tests，230 probes / 0 unexpected drafts）。
+> **历史基线说明：** 本目录是 Part III 过程中期的验收快照（93 tests、范围拒绝 0/30、FR-01 未实现）。后续提交已补齐角色登录、范围守卫、系统中心、备份/恢复、模型配置与 iOS 风格前端；最新结果请以 [docs/final/](../final/README.md) 和刷新后的 `evidence/scope.csv`、`evidence/samples.csv` 为准（当前 151 tests，230 probes / 0 unexpected drafts）。
 
 本机可演示从需求、版本校验到审批和模拟投递的完整路径。93 项后端测试通过，Chrome 主流程通过。**完整验收仍有两项直接限制**。越界请求拒绝测试为 0/30，真人验收尚未进行。其他未实现功能和未测指标见两份矩阵。
 

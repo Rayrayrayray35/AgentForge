@@ -18,7 +18,7 @@
 
 ### Phase A — Real data and model path
 
-1. Implement a provider adapter for DeepSeek and Qwen using the saved configuration.
+1. OpenAI-compatible provider call path for DeepSeek/Qwen is implemented with deterministic fallback; live-key integration/quality validation remains.
 2. Add token accounting to the cost ledger; reconcile estimates with actual usage.
 3. Replace mock `search_web`, `fetch_page`, `read_feed`, `parse_document` with real adapters behind the existing gateway.
 4. Add source reachability, robots.txt/policy checks and citation-to-source mapping.

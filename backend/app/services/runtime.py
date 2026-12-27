@@ -86,6 +86,8 @@ class Runtime:
 
         if orchestrator is not None:
             self.orchestrator = orchestrator
+            if hasattr(orchestrator, "model_config"):
+                orchestrator.model_config = self.model_config
             self.audit = orchestrator.audit
             self.cost_ledger = orchestrator.cost_ledger
             self.trace_store = orchestrator.trace_store
@@ -129,6 +131,7 @@ class Runtime:
                 "spec_resolver": self.spec_resolver,
                 "allowed_domains": self.allowed_domains,
                 "blocked_domains": self.blocked_domains,
+                "model_config": self.model_config,
                 "now": self._now,
             }
             if max_cost_usd is not None:
@@ -398,6 +401,8 @@ class Runtime:
 
     def change_model_config(self, payload: dict[str, Any]) -> dict[str, Any]:
         self.model_config = update_model_config(self.model_config, payload)
+        if hasattr(self.orchestrator, "model_config"):
+            self.orchestrator.model_config = self.model_config
         self.audit.emit(
             "workspace",
             "model.config.updated",

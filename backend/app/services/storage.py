@@ -96,6 +96,8 @@ class Store:
                 rt.last_tick = datetime.fromisoformat(data["last_tick"])
             rt.scheduler_error = data.get("scheduler_error")
             rt.model_config.update(data.get("model_config") or {})
+            if hasattr(rt.orchestrator, "model_config"):
+                rt.orchestrator.model_config = rt.model_config
             for tid, trace in data["traces"].items():
                 for call in trace["tool_calls"]:
                     rt.gateway.calls.append(call)

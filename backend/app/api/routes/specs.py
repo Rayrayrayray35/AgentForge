@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 
 from app.models.schemas import AgentSpec, SpecDraft, SpecStatus, ValidationResult
 from app.services.builder import BuilderAgent
+from app.services.model_client import ModelClient, ModelDraftProvider
 from app.services.runtime import Runtime, get_runtime
 from app.services.validator import SpecValidator
 
@@ -77,7 +78,12 @@ def draft_spec(payload: dict[str, str]) -> SpecDraft:
     if not text or len(text) > 500:
         raise HTTPException(422, "prompt 请输入 1 到 500 个字符")
     try:
-        return _builder.draft(text)
+        config = get_runtime().model_config
+        if config.get("api_key"):
+            builder = BuilderAgent(provider=ModelDraftProvider(ModelClient(config)))
+        else:
+            builder = _builder
+        return builder.draft(text)
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
 

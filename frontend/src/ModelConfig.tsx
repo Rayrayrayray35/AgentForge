@@ -85,7 +85,7 @@ export default function ModelConfig({ act }: Props) {
             <h1>模型设置</h1>
             <p>
               选择 DeepSeek 或通义千问，填写模型、版本和 API
-              配置。当前仅保存配置，不会自动发起外部模型请求。
+              配置。保存后，生成草稿与摘要时会尝试调用该 API；失败时自动回退到确定性/模板模式。
             </p>
           </div>
         </div>
@@ -109,7 +109,7 @@ export default function ModelConfig({ act }: Props) {
           <h1>模型设置</h1>
           <p>
             选择 DeepSeek 或通义千问，填写模型、版本和 API
-            配置。当前仅保存配置，不会自动发起外部模型请求。
+            配置。保存后，生成草稿与摘要时会尝试调用该 API；失败时自动回退到确定性/模板模式。
           </p>
         </div>
       </div>

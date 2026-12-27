@@ -15,12 +15,12 @@ The Part III prototype evaluated the following design questions:
 
 | Question | Method | Result | Implication |
 |---|---|---|---|
-| Inspectable, versioned execution | API tests for Spec revisions/publishing and pinned versions; run/trace tests | 147 backend tests pass; a run records its `spec_version` and tool calls | Spec version pinning is enforceable in the prototype |
+| Inspectable, versioned execution | API tests for Spec revisions/publishing and pinned versions; run/trace tests | 151 backend tests pass; a run records its `spec_version` and tool calls | Spec version pinning is enforceable in the prototype |
 | Approval and outbound safety | Orchestrator, delivery and API tests: unapproved send, approve/reject, expiry, duplicate approve, archive cancellation, content binding | No send before approval in tested paths; repeat approve returns 409; expired/rejected approvals cannot deliver | Keep Policy Engine and approval binding as core invariants; add real timing/fault injection later |
 | Scope guard | `docs/sad/scope_check.py`: 200 valid briefing prompts + 30 out-of-scope prompts | 230 probes, **0 unexpected drafts**; all 30 out-of-scope prompts returned failure responses | FR-06/NFR-Acc2 is now satisfied on the probe set; add unseen adversarial prompts before release |
 | Budget and bounded loop | Orchestrator tests; 50-run benchmark in `docs/sad/benchmark.py` | 50/50 simulated costs exactly $0.025; no sample above $0.15; test suite covers step/call/deadline limits | The cost/loop boundary works for the mock load; real model/tool cost remains unmeasured |
 | Restart and persistence | Desktop API tests with SQLite checkpoints; backup/restore tests | Pending approval survives restart; approve-once behavior remains; backup/restore returns to saved state | SQLite is sufficient for a single-process demo; production needs transactional multi-instance storage |
-| Local stack feasibility | Local desktop launch, frontend build, health/API checks, browser smoke evidence | App serves frontend and API on `127.0.0.1:8865`; 147 backend tests pass | Thin local stack is viable for course demonstration and review |
+| Local stack feasibility | Local desktop launch, frontend build, health/API checks, browser smoke evidence | App serves frontend and API on `127.0.0.1:8865`; 151 backend tests pass | Thin local stack is viable for course demonstration and review |
 
 ### Benchmark sample (50 sequential runs, simulated tools)
 
@@ -42,7 +42,7 @@ All 50 simulated estimates and ledger totals were $0.025. These numbers measure 
 
 ## 4. What the PoCs do not establish
 
-- No real DeepSeek/Qwen call was evaluated; token latency, quality and provider cost are unknown.
+- The OpenAI-compatible model call path is implemented and unit-tested with a fake opener, but no live DeepSeek/Qwen call with a real key was evaluated; token latency, quality and provider cost are unknown.
 - The six tools are deterministic mocks; live search, page retrieval, RSS parsing, document extraction and email delivery were not tested.
 - No 8-person usability study or SUS measurement has been completed.
 - Multi-tenant isolation, high availability, real retention/deletion policies and adversarial production traffic are not covered.

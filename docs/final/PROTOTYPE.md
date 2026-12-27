@@ -32,11 +32,13 @@ These are local demonstration accounts, not a production identity system.
 - Trace, audit events, cost ledger and page-level cost/budget display.
 - Local role login, system health, notifications, retry, interrupted-run recovery, manual/auto backups, restore, JSON export.
 - Model configuration for DeepSeek and Qwen; API key masking; explicit six-tool / model-API compatibility matrix.
+- OpenAI-compatible model client for DeepSeek/Qwen: Builder draft generation and digest synthesis use the saved configuration when an API key is present, with deterministic/template fallback on failure.
 - Desktop deployment with SQLite persistence and built frontend assets.
 
 ## 4. What is intentionally left out
 
-- Real LLM calls for Builder or digest synthesis (configuration only; deterministic fallback currently).
+- Real external tool endpoints (search/fetch/RSS/document parsing) are still deterministic mocks.
+- Real-provider output quality, latency and token cost have not been evaluated without an API key.
 - Real search/fetch/RSS/document parsing services (tools are deterministic mock implementations).
 - Real email/delivery provider and provider receipts.
 - Production authentication, multi-tenant isolation, MFA and secrets management.
@@ -62,7 +64,7 @@ For the local prototype, the desktop `启动AgentForge.cmd` also sets `AGENTFORG
 
 ## 6. Evidence
 
-- Backend: `147 passed` in the final local test run.
+- Backend: `151 passed` in the final local test run.
 - Frontend: `npm run build` passed.
 - Scope probe: 230 probes, **0 unexpected drafts**.
 - Benchmark: 50/50 simulated cost matches at $0.025; details in `docs/sad/evidence/samples.csv`.

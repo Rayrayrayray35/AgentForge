@@ -4,7 +4,7 @@
 
 | ID | Issue | Impact | Current status / next action |
 |---|---|---|---|
-| OI-1 | Real DeepSeek/Qwen calls are not implemented | Model quality, latency and token cost remain unverified | Add provider adapter; store actual token cost in ledger |
+| OI-1 | Live DeepSeek/Qwen calls have not been validated with a real API key | Model quality, latency and token cost remain unverified | OpenAI-compatible call path is implemented; add a real-key integration test and token cost ledger |
 | OI-2 | Six tools are deterministic mocks | Real search, fetch, RSS, document parsing and delivery are unverified | Add live adapters behind the existing gateway and policy |
 | OI-3 | `send_digest` is simulated | No real receipt or mailbox confirmation | Add SMTP or email API provider with receipt record |
 | OI-4 | No production identity / multi-tenant isolation | Demo accounts cannot protect real data | Add real auth, MFA for admin, tenant boundaries |
@@ -15,7 +15,7 @@
 | OI-9 | Scope guard is heuristic | Unseen adversarial prompts may pass | Add unseen adversarial set, track false negatives/positives |
 | OI-10 | There is no emergency stop for all runs/delivery | Operator cannot immediately halt all outbound work | Add global kill switch and test within one minute |
 | OI-11 | Local API key is stored in local SQLite checkpoint | Local disk compromise could expose credentials | Use OS keyring/secret store; encrypt if persistence needed |
-| OI-12 | Model configuration does not yet call the model | UI could create false expectation | Clearly label configuration-only; connect M1 provider |
+| OI-12 | Model configuration is wired to Builder/digest but token cost is not yet converted to USD | Cost view covers simulated tool cost only | Add provider pricing/token ledger once billing rules are confirmed |
 
 ## 2. Risk register
 
