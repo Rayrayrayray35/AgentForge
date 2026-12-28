@@ -253,3 +253,65 @@ def test_model_fallback_keeps_evidence(monkeypatch, reason):
         assert "新闻摘录" in text and "必应新闻 暂不可用" in text and ARTICLE in text
         assert "untrusted" not in text and "do-not-leak" not in text
         assert "AI 简报" not in text and "example.com" not in text
+
+
+CAMPUS_QUERY = "高校招生、竞赛和奖学金"
+
+
+def free_collector(query=CAMPUS_QUERY, limit=5):
+    spec = SpecDraft(name="测试", prompt="高校周报", news_query=query, news_limit=limit)
+    return news.NewsCollector(spec, datetime.now(UTC), free=True)
+
+
+def test_free_campus_split_partial_and_dedup(monkeypatch):
+    collector = free_collector(limit=3)
+    assert collector.topics == ["高校招生", "竞赛", "奖学金"]
+
+    def get(url, *args):
+        if "google.com" in url:
+            raise TimeoutError()
+        for topic, title in zip(
+            collector.topics,
+            ["某大学招生简章", "全国大学生竞赛报名通知", "国家奖学金评审公示"],
+            strict=True,
+        ):
+            if quote(topic) in url:
+                return rss(collector.now, "https://test.edu.cn/" + quote(topic), title=title)
+        return rss(collector.now, days=8, title="大学招生简章")
+
+    monkeypatch.setattr(news, "download", get)
+    collector.accept(collector.search(collector.plan(news.ToolName.SEARCH_WEB)))
+    assert [r["topic"] for r in collector.selected()] == collector.topics
+    assert len(collector.items) == 3
+    assert "Google 新闻 暂不可用。" in collector.warnings
+    assert collector.plan(news.ToolName.READ_FEED) is None
+
+
+@pytest.mark.parametrize(
+    ("title", "days"), [("职业赛车竞赛", 0), ("大学生竞赛通知", 8), ("大学生竞赛通知", -1)]
+)
+def test_free_ignores_unrelated_and_out_of_window(monkeypatch, title, days):
+    collector = free_collector()
+    monkeypatch.setattr(news, "download", lambda *args: rss(collector.now, title=title, days=days))
+    result = collector.search(collector.plan(news.ToolName.SEARCH_WEB))
+    assert not result["results"]
+    assert "未命中" in result["report"]
+    assert collector.plan(news.ToolName.FETCH_PAGE) is None
+    assert not collector.warnings
+
+
+def test_free_site_constraint_and_web_fallback(monkeypatch):
+    collector = free_collector("奖学金 site:test.edu.cn")
+
+    def get(url, *args):
+        assert url.startswith("https://www.bing.com/")
+        host = "dept.test.edu.cn" if "/search?format=" in url else "nottest.edu.cn"
+        return rss(collector.now, "https://" + host + "/notice", title="校级奖学金评审公示")
+
+    monkeypatch.setattr(news, "download", get)
+    result = collector.search(
+        {"query": collector.query, "domains": ["www.bing.com"], "max_results": 5}
+    )
+    assert [a["url"] for a in result["results"]] == ["https://dept.test.edu.cn/notice"]
+    assert "索引时间" in result["results"][0]["source"]
+    assert collector.plan(news.ToolName.READ_FEED) is None

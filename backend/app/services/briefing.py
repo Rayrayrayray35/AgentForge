@@ -97,7 +97,11 @@ def online_digest(news, articles, config, use_ai, language="zh", style="standard
         news.warnings.append("英文摘要需要 AI，当前摘录保留新闻原文语言。")
     if overview:
         lines.extend(["## 导读", overview])
+    if news.report:
+        lines.append(news.report)
     for index, a in enumerate(articles):
+        if len(news.topics) > 1 and (index == 0 or a["topic"] != articles[index - 1]["topic"]):
+            lines.append("## " + a["topic"])
         stamp = datetime.fromisoformat(a["published"]).astimezone(BEIJING)
         snippet = a["snippet"]
         limit = {"short": 70, "analysis": 240}.get(style, 160)
@@ -105,9 +109,10 @@ def online_digest(news, articles, config, use_ai, language="zh", style="standard
             snippet = snippet[: limit - 1] + "…"
         body = summaries[index] if summaries else snippet or "新闻源仅提供标题，详情请查看原文。"
         publisher = re.sub(r"[\[\]()]", "", a["source"])
+        kind = "相关动态 · " if a.get("notice") is False else ""
         lines.extend(
             [
-                f"### {index + 1}. {a['title']}",
+                f"### {index + 1}. {kind}{a['title']}",
                 body,
                 f"[{publisher} · {stamp:%m月%d日 %H:%M}]({a['url']})",
             ]

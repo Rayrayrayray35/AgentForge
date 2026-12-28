@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 from datetime import datetime, timedelta
 from difflib import SequenceMatcher
 from email.utils import parsedate_to_datetime
@@ -176,11 +176,70 @@ def select_articles(items: list[dict], count: int) -> list[dict]:
     return sorted(articles, key=lambda a: a["published"], reverse=True)
 
 
+ALIASES = {
+    "高校招生": ("大学招生", "招生简章", "高考招生", "本科招生", "研究生招生", "高校专项"),
+    "竞赛": ("大学生竞赛", "学科竞赛", "大学生大赛", "大赛", "挑战杯"),
+    "奖学金": ("国家奖学金", "奖助学金", "奖学金评审"),
+}
+NOTICES = {"高校招生": "招生简章", "竞赛": "竞赛 通知", "奖学金": "奖学金 公示"}
+NOTICE = re.compile(
+    "简章|公告|通知|公示|申请|报名|申报|招生计划|评选办法|截止|征集|招生章程|选拔|招生政策"
+)
+CAMPUS = re.compile("大学|高校|学院|研究生|本科生|学科|校园|院校|高职|高考|专科生")
+
+
+def split_topics(query):
+    parts = re.split(r"[、，,；;]+|以及|(?<=\S)\s+和\s+|和(?=奖学金|竞赛|高校招生)", query)
+    topics = list(dict.fromkeys(p.strip() for p in parts if p.strip()))
+    return topics[:5] + [" ".join(topics[5:])] if len(topics) > 6 else topics or [query]
+
+
+def balanced(items, topics, limit, popular):
+    groups = {t: [] for t in topics}
+    for row in items:
+        groups[row["topic"]].append(row)
+
+    def priority(a):
+        host = urlsplit(a["url"]).hostname
+        official = host.endswith((".edu.cn", ".gov.cn", ".edu")) or "大学" in a["source"]
+        return (
+            a.get("notice", False),
+            official,
+            -a["position"] if popular else 0,
+            a["published"],
+            bool(a["snippet"]),
+        )
+
+    for group in groups.values():
+        group.sort(key=priority, reverse=True)
+    picked = []
+    while len(picked) < limit and any(groups.values()):
+        for group in groups.values():
+            while group and len(picked) < limit:
+                row = group.pop(0)
+                if len(select_articles(picked + [row], len(picked) + 1)) > len(picked):
+                    picked.append(row)
+                    break
+    return sorted(picked, key=lambda a: topics.index(a["topic"]))
+
+
 class NewsCollector:
     """Per-run adapter with immutable domain restrictions, no shared gateway state."""
 
-    def __init__(self, spec, now, allowed=None, blocked=None):
+    def __init__(self, spec, now, allowed=None, blocked=None, *, free=False):
         self.query = " ".join(spec.news_query.split())
+        self.free = free
+        self.topics = split_topics(self.query) if free else []
+        self.site = ""
+        if free and (
+            site := re.search(
+                r"\s+site:([a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,})$", self.query, re.IGNORECASE
+            )
+        ):
+            self.site = site[1].lower()
+            self.topics = split_topics(self.query[: site.start()])
+        self.campus = free and "高校招生" in self.topics
+        self.report = ""
         self.days = spec.news_days
         self.ranking = spec.ranking
         self.limit = spec.news_limit
@@ -202,6 +261,8 @@ class NewsCollector:
                 return {"query": self.query, "domains": domains, "max_results": 10}
             self.warnings.append("域名限制阻止了新闻搜索。")
         elif tool == ToolName.READ_FEED:
+            if self.site or (self.campus and self.report):
+                return None
             urls = [url for url in FEEDS.values() if self.permitted(urlsplit(url).hostname)]
             if urls:
                 return {"urls": urls, "limit": 20}
@@ -210,10 +271,13 @@ class NewsCollector:
             for article in self.selected():
                 if ARTICLE.fullmatch(article["url"]):
                     return {"url": article["url"]}
-            self.warnings.append("本次没有可直接读取正文的站点，使用新闻源提供的内容。")
+            if not self.free:
+                self.warnings.append("本次没有可直接读取正文的站点，使用新闻源提供的内容。")
         return None
 
     def selected(self):
+        if self.free and (len(self.topics) > 1 or self.campus):
+            return balanced(self.items, self.topics, self.limit, self.ranking == "popular")
         if self.ranking == "recent":
             return select_articles(self.items, self.limit)
         # Independent coverage, source order and recency are proxies for popularity.
@@ -234,6 +298,7 @@ class NewsCollector:
 
     def accept(self, result):
         # Only merge after the gateway has accepted the result within its timeout.
+        self.report = result.get("report", self.report)
         self.warnings.extend(result.get("warnings", []))
         self.items.extend(result.get("results", result.get("entries", [])))
         if result.get("text"):
@@ -242,13 +307,54 @@ class NewsCollector:
                     item["snippet"] = result["text"]
 
     def read(self, entry):
-        source, url = entry
+        source, url, *scope = entry
+        topic = scope[0] if scope else self.query
         try:
             data = download(url, 1_500_000, self.allowed, self.blocked)
             items = parse_feed(
-                data, source, self.query, self.now - timedelta(days=self.days), self.now
+                data,
+                source,
+                " ".join((topic, *ALIASES.get(topic, ()))) if self.free else topic,
+                self.now - timedelta(days=self.days),
+                self.now,
             )
-            return [i for i in items if self.permitted(urlsplit(i["url"]).hostname)], []
+            rows = []
+            for row in items:
+                host = urlsplit(row["url"]).hostname
+                if not self.permitted(host):
+                    continue
+                if self.free:
+                    text = row["title"] + " " + row["snippet"]
+                    if not scope:
+                        topic = next((t for t in self.topics if matches(t, text)), None)
+                        if not topic:
+                            continue
+                    if (
+                        self.campus
+                        and topic == "竞赛"
+                        and not CAMPUS.search(text + " " + row["source"])
+                    ):
+                        continue
+                    if topic in ALIASES and not matches(
+                        " ".join((topic, *ALIASES[topic])), row["title"]
+                    ):
+                        continue
+                    if self.site and not domain_matches(host, self.site):
+                        continue
+                    if self.campus:
+                        if re.search(
+                            "违规|诈骗|丑闻|研讨会|工作会议|最好的招生简章|当前位置|^(研究生|本科生?)?招生(信息|简章)$",
+                            row["title"],
+                        ):
+                            continue
+                        row["notice"] = bool(NOTICE.search(row["title"]))
+                    if source == "必应网页":
+                        if row["url"].startswith("https://www.bing.com/"):
+                            continue
+                        row["source"] = host + " · 索引时间"
+                    row["topic"] = topic
+                rows.append(row)
+            return rows, []
         except PROBLEMS:
             return [], [source + " 暂不可用。"]
 
@@ -264,7 +370,108 @@ class NewsCollector:
             "providers": list(sources),
         }
 
+    def free_search(self, args):
+        jobs = []
+        bing = "www.bing.com" in args["domains"]
+        for topic in self.topics:
+            q = quote(topic + (" site:" + self.site if self.site else ""))
+            if bing:
+                jobs.append(
+                    ("必应新闻", f"https://www.bing.com/news/search?q={q}&format=rss", topic)
+                )
+            if "news.google.com" in args["domains"]:
+                jobs.append(
+                    (
+                        "Google 新闻",
+                        f"https://news.google.com/rss/search?q={q}%20when%3A{self.days}d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+                        topic,
+                    )
+                )
+        rows = []
+        counts = {}
+        failures = set()
+
+        def collect(batch):
+            pool = ThreadPoolExecutor(max_workers=12)
+            try:
+                futures = {pool.submit(self.read, job): job[0] for job in batch}
+                done, _ = wait(futures, timeout=4.3)
+                for future, source in futures.items():
+                    found, errors = future.result() if future in done else ([], ["超时"])
+                    if errors:
+                        failures.add(source)
+                    else:
+                        counts[source] = counts.get(source, 0) + len(found)
+                        rows.extend(found)
+            finally:
+                pool.shutdown(wait=False, cancel_futures=True)
+
+        if self.campus and "news.google.com" in args["domains"] and not self.site:
+            for topic in self.topics:
+                if topic in NOTICES:
+                    q = quote(NOTICES[topic] + " site:edu.cn")
+                    jobs.append(
+                        (
+                            "Google 新闻",
+                            f"https://news.google.com/rss/search?q={q}%20when%3A{self.days}d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+                            topic,
+                        )
+                    )
+            if "奖学金" in self.topics:
+                q = quote("奖学金 site:edu.cn")
+                jobs.append(
+                    (
+                        "Google 新闻",
+                        f"https://news.google.com/rss/search?q={q}%20when%3A{self.days}d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+                        "奖学金",
+                    )
+                )
+        collect(jobs)
+        fallback = []
+        if bing:
+            for topic in self.topics:
+                if (
+                    sum(r["topic"] == topic and (not self.campus or r.get("notice")) for r in rows)
+                    >= self.limit
+                ):
+                    continue
+                alt = ALIASES.get(topic, (topic,))[0]
+                if alt != topic and not self.site:
+                    fallback.append(
+                        (
+                            "必应新闻",
+                            f"https://www.bing.com/news/search?q={quote(alt)}&format=rss",
+                            topic,
+                        )
+                    )
+                term = (
+                    topic + " site:" + self.site
+                    if self.site
+                    else (alt + " site:edu.cn" if self.campus else topic)
+                )
+                fallback.append(
+                    ("必应网页", f"https://www.bing.com/search?format=rss&q={quote(term)}", topic)
+                )
+        if fallback:
+            collect(fallback)
+        report = "检索匹配（去重前）　" + " · ".join(f"{k} {v} 条" for k, v in counts.items())
+        if not counts:
+            report = "搜索服务均不可用，请检查网络或稍后重试。"
+        missing = [t for t in self.topics if not any(r["topic"] == t for r in rows)]
+        if missing:
+            report += "。未命中：" + "、".join(missing)
+        return {
+            "results": balanced(rows, self.topics, args["max_results"], self.ranking == "popular"),
+            "warnings": [
+                s + (" 部分请求失败。" if s in counts else " 暂不可用。") for s in sorted(failures)
+            ],
+            "providers": list(counts),
+            "report": report,
+        }
+
     def search(self, args):
+        if self.free:
+            return self.free_search(args)
         q = quote(args["query"])
         urls = {
             "必应新闻": f"https://www.bing.com/news/search?q={q}&format=rss",

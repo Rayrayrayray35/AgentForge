@@ -242,6 +242,7 @@ try {
     await size(1360, "model");
     await nav("今天");
     await testNews();
+    await testCampus();
   }
   assert.deepEqual(errors, []);
   console.log(
@@ -338,4 +339,48 @@ async function testNews() {
   console.log(
     "PASS: live feeds, preferences, modes, progress, conflict resolution, citations and approval",
   );
+}
+
+async function testCampus() {
+  await nav("今天");
+  const before = (await json("runs")).length;
+  await click("创建简报");
+  await p
+    .getByLabel("简报需求")
+    .fill("每周一北京时间 18:00 汇总高校招生、竞赛和奖学金公告。");
+  await click("生成草稿");
+  const form = p.locator(".form .news-settings");
+  const query = p.getByLabel("搜索关键词");
+  await query.waitFor();
+  assert.equal(await query.inputValue(), "高校招生、竞赛和奖学金");
+  await form.getByLabel("最多条数").selectOption("5");
+  const ai = form.getByRole("switch", { name: "AI 生成简报" });
+  if ((await ai.getAttribute("aria-checked")) === "true") await ai.click();
+  await click("保存并预览");
+  await see("试运行预览");
+  await idle();
+  const digest = p.locator(".digest-reader").first();
+  await digest.waitFor();
+  console.log((await digest.innerText()).slice(0, 1200));
+  assert.deepEqual(await digest.locator(".digest-topic").allTextContents(), [
+    "高校招生",
+    "竞赛",
+    "奖学金",
+  ]);
+  const links = await digest
+    .locator("a")
+    .evaluateAll((els) => els.map((a) => a.href));
+  assert.ok(
+    links.length >= 3 &&
+      links.length <= 5 &&
+      new Set(links).size === links.length,
+  );
+  assert.ok(
+    links.every((a) => a.startsWith("https://") && !a.includes("example.com")),
+  );
+  assert.equal((await json("runs")).length, before);
+  if (process.env.SHOTS)
+    await digest.screenshot({ path: process.env.SHOTS + "/campus.png" });
+  await size(390, "campus mobile");
+  console.log("PASS: free campus live preview", links.length);
 }

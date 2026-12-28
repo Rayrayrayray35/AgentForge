@@ -485,7 +485,8 @@ class RunOrchestrator:
 
         news = None
         if getattr(spec, "news_mode", "offline") == "online":
-            news = NewsCollector(spec, started_at, effective_allowed, effective_blocked)
+            news = NewsCollector(spec, started_at, effective_allowed, effective_blocked,
+                                 free=not (spec.use_ai and self.model_config.get("api_key")))
             sequence = (ToolName.SEARCH_WEB, ToolName.READ_FEED, ToolName.FETCH_PAGE,
                         ToolName.DIFF_SNAPSHOT, ToolName.SEND_DIGEST)
             declared_tools = [t for t in sequence if t in declared_tools]
@@ -648,7 +649,7 @@ class RunOrchestrator:
             if not articles:
                 trace["error"] = (
                     "没有采集到符合条件的新闻。请检查网络，扩大时间范围或调整关键词。"
-                    + " ".join(news.warnings)
+                    + news.report + " ".join(news.warnings)
                 )
                 self.audit.emit(trace_id, "run.failed", reason=trace["error"], spec_id=resolved_id)
                 return self._finalize(

@@ -965,9 +965,9 @@ export default function Studio({
                           ? " · 热点优先"
                           : " · 最新优先") +
                         (!d.use_ai
-                          ? " · 新闻摘录"
+                          ? " · 免费联网，新闻摘录"
                           : modelHint === ""
-                            ? " · 无密钥，使用新闻摘录"
+                            ? " · 免费联网，使用新闻摘录"
                             : " · AI " +
                               (d.language === "en" ? "英文" : "中文") +
                               "摘要，可能计费")
@@ -1095,11 +1095,14 @@ export default function Studio({
                         )}
                         <p>
                           {d.tools.includes("search_web")
-                            ? "仅将搜索关键词发给必应和 Google 新闻。"
+                            ? "搜索关键词会发送至必应和 Google 新闻。"
                             : ""}
                           {d.tools.includes("read_feed")
-                            ? "同步读取 IT之家、量子位订阅源。"
+                            ? "按需读取 IT之家、量子位订阅源。"
                             : ""}
+                          {d.tools.includes("search_web") &&
+                            (!d.use_ai || modelHint === "") &&
+                            "免费联网可用顿号分隔主题（最多 6 组），结果不足时补查网页。末尾加 site:pku.edu.cn 可限定直链域名。"}
                           请勿填写私人信息。
                         </p>
                         <button

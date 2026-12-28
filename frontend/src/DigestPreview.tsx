@@ -63,6 +63,12 @@ export function DigestPreview({ text }: { text: string }) {
           <b>导读</b>　{overview}
         </div>,
       );
+    } else if (line.startsWith("## ")) {
+      rows.push(
+        <h4 key={i} className="digest-topic">
+          {line.slice(3)}
+        </h4>,
+      );
     } else if (line.startsWith("> ")) {
       rows.push(
         <div key={i} className="digest-notice">
