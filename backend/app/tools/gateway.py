@@ -488,7 +488,7 @@ class ToolGateway:
             slot_acquired = True
             self.rate_limiter.check(resolved.value)
             extended = news and news.free and resolved == ToolName.SEARCH_WEB and self.timeout_seconds == 5
-            observation = self._run_handler(handler, validated, timeout=10 if extended else None)
+            observation = self._run_handler(handler, validated, timeout=(55 if news.mode != "free" else 10) if extended else None)
             latency_ms = int((time.perf_counter() - started) * 1000)
             cost = TOOL_COSTS_USD[resolved]
             result = {

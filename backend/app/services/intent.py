@@ -98,6 +98,8 @@ def infer(text: str) -> dict:
                 "",
                 topic,
             ).strip()
+    if "净水器" in text and "竞品" in text and not quoted:
+        topic = "净水器竞品产品"
     if topic and not re.search(r"[@:/\n]|\d{7}", topic):
         values["news_query"] = topic
     return values

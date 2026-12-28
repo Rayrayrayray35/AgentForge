@@ -486,7 +486,8 @@ class RunOrchestrator:
         news = None
         if getattr(spec, "news_mode", "offline") == "online":
             news = NewsCollector(spec, started_at, effective_allowed, effective_blocked,
-                                 free=not (spec.use_ai and self.model_config.get("api_key")))
+                                 free=spec.search_mode != "free" or "竞品" in spec.news_query or not (spec.use_ai and self.model_config.get("api_key")),
+                                 config=dict(self.model_config), db=getattr(self, "search_db", None))
             sequence = (ToolName.SEARCH_WEB, ToolName.READ_FEED, ToolName.FETCH_PAGE,
                         ToolName.DIFF_SNAPSHOT, ToolName.SEND_DIGEST)
             declared_tools = [t for t in sequence if t in declared_tools]

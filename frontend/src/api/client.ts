@@ -17,6 +17,8 @@ export interface Draft {
   brief_style: "standard" | "analysis" | "short";
   ranking: "recent" | "popular" | "authority" | "combined";
   news_mode: "offline" | "online";
+  search_mode: "free" | "ai" | "hybrid";
+  search_depth: "turbo" | "max" | "agent";
   news_query: string;
   news_days: number;
   news_limit: number;

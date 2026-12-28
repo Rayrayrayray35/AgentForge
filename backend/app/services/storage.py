@@ -65,6 +65,7 @@ class Store:
 
     def restore(self):
         rt = Runtime()
+        rt.orchestrator.search_db = self.path
         row = self.db.execute("SELECT payload FROM checkpoint WHERE id=1").fetchone()
         specs.reset_spec_store()
         if row:

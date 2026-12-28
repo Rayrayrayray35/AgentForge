@@ -31,8 +31,8 @@ TOOL_COMPATIBILITY: list[dict[str, Any]] = [
         "tool": "search_web",
         "label": "网页搜索",
         "deepseek": False,
-        "qwen": False,
-        "reason": "模型 API 不提供搜索接口；需要独立的搜索服务/搜索 API。",
+        "qwen": True,
+        "reason": "千问可使用百炼原生搜索。DeepSeek 负责拆词，由本机访问搜索引擎。",
     },
     {
         "tool": "fetch_page",
