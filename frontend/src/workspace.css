@@ -1306,3 +1306,11 @@ button.ai-option {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.digest-reader .digest-topic {
+  margin: 1.15rem 0 0.35rem;
+  font-size: 1.05rem;
+  border-inline-start: 3px solid currentColor;
+  padding-inline-start: 0.6rem;
+  overflow-wrap: anywhere;
+}

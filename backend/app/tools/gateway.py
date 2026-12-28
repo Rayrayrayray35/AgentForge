@@ -385,7 +385,7 @@ class ToolGateway:
             raise PolicyDeniedError(str(reason))
         return approval
 
-    def _run_handler(self, handler: Handler, args: dict[str, Any]) -> Any:
+    def _run_handler(self, handler: Handler, args: dict[str, Any], *, timeout=None) -> Any:
         result: dict[str, Any] = {}
         error: dict[str, BaseException] = {}
 
@@ -397,9 +397,10 @@ class ToolGateway:
 
         thread = threading.Thread(target=target, daemon=True)
         thread.start()
-        thread.join(self.timeout_seconds)
+        timeout = timeout or self.timeout_seconds
+        thread.join(timeout)
         if thread.is_alive():
-            raise ToolTimeoutError(f"tool timed out after {self.timeout_seconds}s")
+            raise ToolTimeoutError(f"tool timed out after {timeout}s")
         if "exc" in error:
             raise error["exc"]
         return result.get("value")
@@ -486,7 +487,8 @@ class ToolGateway:
             self._check_budget(bucket, resolved)
             slot_acquired = True
             self.rate_limiter.check(resolved.value)
-            observation = self._run_handler(handler, validated)
+            extended = news and news.free and resolved == ToolName.SEARCH_WEB and self.timeout_seconds == 5
+            observation = self._run_handler(handler, validated, timeout=10 if extended else None)
             latency_ms = int((time.perf_counter() - started) * 1000)
             cost = TOOL_COSTS_USD[resolved]
             result = {
