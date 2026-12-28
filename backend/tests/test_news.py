@@ -382,3 +382,105 @@ def test_ranking_survives_save_and_preview(monkeypatch, mode):
         text = c.post(path + "/dry-run?version=1").raise_for_status().json()["preview"]
         assert news.RANK_LABELS[mode] in text
         assert text.count(ARTICLE) == 1
+
+
+@pytest.mark.parametrize("mode", ["free", "ai", "hybrid"])
+def test_water_search_modes(monkeypatch, mode):
+    calls = []
+
+    def chat(self, messages, **kwargs):
+        calls.append(messages)
+        return type(
+            "Plan", (), {"content": '["米家净水器","https://invalid.invalid","美的净水器"]'}
+        )
+
+    def fetch(url, *args):
+        assert "invalid.invalid" not in url
+        return rss(
+            datetime.now(UTC) - timedelta(minutes=2), "https://product.cn/a", title="米家净水器新品"
+        )
+
+    monkeypatch.setattr(ModelClient, "chat", chat)
+    monkeypatch.setattr(news, "download", fetch)
+    with TestClient(app) as c:
+        get_runtime().change_model_config({"api_key": "test-only"})
+        path, _ = create(
+            c, news_query="净水器竞品产品", search_mode=mode, search_depth="max", use_ai=False
+        )
+        text = c.post(path + "/dry-run?version=1").json()["preview"]
+        assert text.count("https://product.cn/a") == 1 and "test-only" not in text
+        assert len(calls) == int(mode != "free")
+        if mode != "free":
+            assert "DeepSeek 拆词检索" in text
+        assert c.get(path).json()["search_mode"] == mode
+        assert not c.get("/api/runs").json()
+
+
+def test_missing_key_falls_back(monkeypatch):
+    monkeypatch.setattr(ModelClient, "chat", offline)
+    monkeypatch.setattr(
+        news, "download", lambda *args: rss(datetime.now(UTC) - timedelta(minutes=1))
+    )
+    with TestClient(app) as c:
+        path, _ = create(c, search_mode="ai", use_ai=False)
+        text = c.post(path + "/dry-run?version=1").json()["preview"]
+        assert "已尝试免费联网" in text and ARTICLE in text
+
+
+def test_qwen_metadata_only(monkeypatch):
+    from app.tools import ai_search
+
+    now = datetime.now(UTC)
+    stamp = now.astimezone(ai_search.CST).date().isoformat()
+
+    def open_request(req, timeout):
+        assert json.loads(req.data)["parameters"]["search_options"]["enable_source"]
+        assert (
+            req.full_url
+            == "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
+        )
+        refs = [
+            {"index": 1, "title": "净水器测评", "url": "https://product.cn/main"},
+            {"index": 2, "title": "净水器", "url": "https://localhost/a"},
+        ]
+        content = json.dumps(
+            [
+                {"index": i, "date": stamp, "summary": "净水器价格", "url": "https://forged.cn"}
+                for i in (1, 2, 3)
+            ]
+        )
+        return io.BytesIO(
+            json.dumps(
+                {
+                    "output": {
+                        "search_info": {"search_results": refs},
+                        "choices": [{"message": {"content": content}}],
+                    }
+                }
+            ).encode()
+        )
+
+    monkeypatch.setattr(
+        ai_search, "build_opener", lambda *_: type("O", (), {"open": staticmethod(open_request)})()
+    )
+    monkeypatch.setattr(news, "download", offline)
+    with TestClient(app) as c:
+        get_runtime().change_model_config(
+            {"provider": "qwen", "model": "qwen-plus", "api_key": "test-only"}
+        )
+        path, _ = create(c, news_query="净水器", search_mode="ai", use_ai=False)
+        text = c.post(path + "/dry-run?version=1").json()["preview"]
+        assert "https://product.cn/main" in text and "千问联网" in text
+        assert "localhost" not in text and "forged" not in text
+
+
+def test_monthly_limit(tmp_path, monkeypatch):
+    from app.tools import ai_search
+
+    monkeypatch.setattr(ai_search, "LIMIT", 1)
+    db = tmp_path / "limits.sqlite"
+    stamp = datetime(2026, 1, 1, tzinfo=UTC)
+    ai_search.reserve(db, stamp)
+    with pytest.raises(ValueError, match="达上限"):
+        ai_search.reserve(db, stamp)
+    ai_search.reserve(db, stamp + timedelta(days=32))

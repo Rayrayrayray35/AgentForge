@@ -102,6 +102,8 @@ const blank: Draft = {
   brief_style: "standard",
   ranking: "recent",
   news_mode: "offline",
+  search_mode: "free",
+  search_depth: "turbo",
   news_query: "",
   news_days: 7,
   news_limit: 5,
@@ -143,6 +145,12 @@ function check(d: Draft) {
   else if (!d.tools.includes("send_digest"))
     e.tools = "运行时需要选择简报投递工具";
   if (d.news_mode === "online") {
+    if (
+      d.search_mode &&
+      d.search_mode !== "free" &&
+      !d.tools.includes("search_web")
+    )
+      e.tools = "AI 联网和混合搜索需要启用网页搜索";
     if (!d.news_query.trim() || /@|:\/\/|\d{10}/.test(d.news_query))
       e.news_query = "请填写公开关键词，避免网址、邮箱或电话号码";
     if (!d.tools.some((t) => t === "search_web" || t === "read_feed"))
@@ -150,7 +158,10 @@ function check(d: Draft) {
   }
   return e;
 }
+const searchNames = { free: "免费联网", ai: "AI 联网", hybrid: "混合搜索" };
 function suggestQuery(prompt: string) {
+  if (prompt.includes("净水器") && prompt.includes("竞品"))
+    return "净水器竞品产品";
   const topic = prompt.match(
     /DeepSeek|OpenAI|ChatGPT|Claude|Gemini|英伟达|特斯拉|机器人|半导体|量子计算|新能源汽车|大模型/i,
   );
@@ -168,6 +179,8 @@ function fromSpec(s?: Spec): Draft {
     schedule,
     autonomy_level,
     news_mode,
+    search_mode,
+    search_depth,
     news_query,
     news_days,
     news_limit,
@@ -184,6 +197,8 @@ function fromSpec(s?: Spec): Draft {
     schedule,
     autonomy_level,
     news_mode,
+    search_mode,
+    search_depth,
     news_query,
     news_days,
     news_limit,
@@ -338,13 +353,16 @@ export default function Studio({
       setCollecting(false);
     }
   }
+  const assisted = !!d.search_mode && d.search_mode !== "free";
+  const [provider, setProvider] = useState("");
   const [modelHint, setModelHint] = useState<string>();
   useEffect(() => {
-    if (!online || !d.use_ai) return;
+    if (!online || (!d.use_ai && !assisted)) return;
     let current = true;
     api
       .model()
       .then((m) => {
+        if (current) setProvider(m.provider);
         if (current) setModelHint(m.api_key_set ? m.model : "");
       })
       .catch(() => {
@@ -353,7 +371,7 @@ export default function Studio({
     return () => {
       current = false;
     };
-  }, [online, d.use_ai]);
+  }, [online, d.use_ai, assisted]);
   const originalTools = useRef<Tool[]>([]);
   function chooseMode(live: boolean) {
     if (live === online) return;
@@ -548,6 +566,8 @@ export default function Studio({
       if (index >= 0) draft.name = exampleNames[index];
       if (base || d.name) {
         draft.news_mode = patch.news_mode || d.news_mode;
+        draft.search_mode = d.search_mode || "free";
+        draft.search_depth = d.search_depth || "turbo";
         draft.use_ai = patch.use_ai ?? d.use_ai;
         draft.news_days = patch.news_days ?? d.news_days;
         draft.news_limit = patch.news_limit ?? d.news_limit;
@@ -645,7 +665,7 @@ export default function Studio({
       title: "发布 v" + s.version + "？",
       message:
         "发布后该版本将锁定，可用于定时运行或立即运行。" +
-        (online && d.use_ai
+        (online && (d.use_ai || assisted)
           ? "联网运行会调用已配置的模型，可能产生费用。"
           : ""),
       confirmLabel: "发布版本",
@@ -735,6 +755,8 @@ export default function Studio({
     brief_style: "简报格式",
     ranking: "新闻排序",
     news_mode: "采集模式",
+    search_mode: "搜索方式",
+    search_depth: "搜索深度",
     news_query: "搜索关键词",
     news_days: "时间范围（天）",
     news_limit: "新闻条数",
@@ -966,10 +988,13 @@ export default function Studio({
                         " 条" +
                         " · " +
                         rankNames[d.ranking] +
+                        " · " +
+                        searchNames[d.search_mode || "free"] +
+                        (assisted ? "（可能计费）" : "") +
                         (!d.use_ai
-                          ? " · 免费联网，新闻摘录"
+                          ? " · 新闻摘录"
                           : modelHint === ""
-                            ? " · 免费联网，使用新闻摘录"
+                            ? " · 使用新闻摘录"
                             : " · AI " +
                               (d.language === "en" ? "英文" : "中文") +
                               "摘要，可能计费")
@@ -1047,6 +1072,66 @@ export default function Studio({
                       <>
                         <div className="news-grid">
                           <label>
+                            搜索方式
+                            <select
+                              value={d.search_mode || "free"}
+                              onChange={(e) => {
+                                const mode = e.target
+                                  .value as Draft["search_mode"];
+                                update({
+                                  search_mode: mode,
+                                  ...(mode !== "free" &&
+                                  !d.tools.includes("search_web")
+                                    ? { tools: ["search_web", ...d.tools] }
+                                    : {}),
+                                });
+                              }}
+                            >
+                              {Object.entries(searchNames).map(
+                                ([key, label]) => (
+                                  <option key={key} value={key}>
+                                    {label}
+                                  </option>
+                                ),
+                              )}
+                            </select>
+                          </label>
+                          {assisted && (
+                            <label>
+                              搜索深度
+                              <select
+                                value={d.search_depth || "turbo"}
+                                onChange={(e) =>
+                                  update({
+                                    search_depth: e.target
+                                      .value as Draft["search_depth"],
+                                  })
+                                }
+                              >
+                                <option value="turbo">快速搜索</option>
+                                <option value="max">综合搜索</option>
+                                <option value="agent">深度搜索</option>
+                              </select>
+                            </label>
+                          )}
+                        </div>
+                        {assisted && (
+                          <p role="status">
+                            {d.search_mode === "hybrid"
+                              ? "同时运行免费检索与 AI 检索，合并去重。"
+                              : "优先使用 AI 检索。"}
+                            {modelHint === ""
+                              ? "未配置密钥，将回退到免费联网。"
+                              : provider === "qwen"
+                                ? "千问使用百炼原生搜索，深度模式需模型支持多轮检索。"
+                                : "DeepSeek 拆解关键词，本机按深度检索 2、4 或 6 组。"}
+                            检索词会提交模型。每次预览或运行最多发起 1 次 AI
+                            检索请求，桌面版每月限 100
+                            次。模型和搜索工具可能计费，摘要另计。失败时自动尝试免费联网。
+                          </p>
+                        )}
+                        <div className="news-grid">
+                          <label>
                             搜索关键词
                             <input
                               maxLength={80}
@@ -1092,7 +1177,7 @@ export default function Studio({
                         <OutputFields d={d} change={update} />
                         <p>
                           {d.tools.includes("search_web")
-                            ? "搜索关键词会发送至必应和 Google 新闻。"
+                            ? "搜索词可能发送至必应和 Google 新闻。"
                             : ""}
                           {d.tools.includes("read_feed")
                             ? "按需读取 IT之家、量子位订阅源。"
@@ -1119,7 +1204,7 @@ export default function Studio({
                               : "预览和正式运行会将新闻材料发给" +
                                 (modelHint || "已配置的模型") +
                                 "，可能产生费用。调用失败时显示原文摘录。"
-                            : "只展示新闻摘录和来源，不调用模型。"}
+                            : "不额外调用模型生成简报，保留采集内容和来源。"}
                         </p>
                       </>
                     ) : (
@@ -1255,7 +1340,7 @@ export default function Studio({
                     <div>
                       <strong>试运行预览</strong>
                       <small>
-                        {online && d.use_ai && modelHint !== ""
+                        {online && (d.use_ai || assisted) && modelHint !== ""
                           ? "不投递 · 模型可能计费"
                           : "仅供预览 · 不投递"}
                       </small>

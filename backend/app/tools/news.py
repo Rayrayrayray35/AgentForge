@@ -303,8 +303,12 @@ def ranked(items, topics, limit, mode, now, query):
 class NewsCollector:
     """Per-run adapter with immutable domain restrictions, no shared gateway state."""
 
-    def __init__(self, spec, now, allowed=None, blocked=None, *, free=False):
+    def __init__(self, spec, now, allowed=None, blocked=None, *, free=False, config=None, db=None):
         self.query = " ".join(spec.news_query.split())
+        self.mode = spec.search_mode
+        self.depth = spec.search_depth
+        self.config = config or {}
+        self.db = db
         self.free = free
         self.topics = split_topics(self.query) if free else []
         self.site = ""
@@ -315,6 +319,11 @@ class NewsCollector:
         ):
             self.site = site[1].lower()
             self.topics = split_topics(self.query[: site.start()])
+        self.topics = [
+            "净水器" if t in ("净水器竞品产品", "净水器竞品产品简报", "净水器竞品") else t
+            for t in self.topics
+        ]
+        self.competitor = "竞品" in self.query and "净水器" in self.topics
         self.campus = free and "高校招生" in self.topics
         self.report = ""
         self.days = spec.news_days
@@ -335,11 +344,19 @@ class NewsCollector:
     def plan(self, tool: ToolName):
         if tool == ToolName.SEARCH_WEB:
             domains = [h for h in ENGINES.values() if self.permitted(h)]
+            if self.mode != "free":
+                host = urlsplit(self.config.get("base_url", "")).hostname
+                if (
+                    host
+                    and self.permitted(host)
+                    and (domains or self.config.get("provider") == "qwen")
+                ):
+                    domains.append(host)
             if domains:
                 return {"query": self.query, "domains": domains, "max_results": 10}
             self.warnings.append("域名限制阻止了新闻搜索。")
         elif tool == ToolName.READ_FEED:
-            if self.site or (self.campus and self.report):
+            if self.mode == "ai" or self.site or (self.campus and self.report):
                 return None
             urls = [url for url in FEEDS.values() if self.permitted(urlsplit(url).hostname)]
             if urls:
@@ -404,6 +421,12 @@ class NewsCollector:
                         continue
                     if self.site and not domain_matches(host, self.site):
                         continue
+                    if self.competitor and not re.search(
+                        "美的|海尔|米家|小米|沁园|安吉尔|史密斯|飞利浦|松下|格力|九阳|碧然德|净水器推荐|净水器对比|净水器测评|净水器评测|新品|反渗透|滤芯|净水器品牌|净水器排行|净水器价格|净水器选购|净水器怎么选",
+                        row["title"],
+                        re.IGNORECASE,
+                    ):
+                        continue
                     if self.campus:
                         if re.search(
                             "违规|诈骗|丑闻|研讨会|工作会议|最好的招生简章|当前位置|^(研究生|本科生?)?招生(信息|简章)$",
@@ -448,6 +471,16 @@ class NewsCollector:
                         "Google 新闻",
                         f"https://news.google.com/rss/search?q={q}%20when%3A{self.days}d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
                         topic,
+                    )
+                )
+        if self.competitor and "news.google.com" in args["domains"] and not self.site:
+            for term in ["米家净水器", "美的净水器", "海尔净水器", "沁园净水器"]:
+                q = quote(term)
+                jobs.append(
+                    (
+                        "Google 新闻",
+                        f"https://news.google.com/rss/search?q={q}%20when%3A{self.days}d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+                        "净水器",
                     )
                 )
         rows = []
@@ -546,6 +579,10 @@ class NewsCollector:
         }
 
     def search(self, args):
+        if self.mode != "free":
+            from app.tools.ai_search import enhanced_search
+
+            return enhanced_search(self, args)
         if self.free:
             return self.free_search(args)
         q = quote(args["query"])

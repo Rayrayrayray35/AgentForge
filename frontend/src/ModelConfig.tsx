@@ -285,7 +285,8 @@ export default function ModelConfig({ act }: Props) {
             六工具与模型 API 兼容性声明
           </h2>
           <p>
-            搜索和采集由新闻工具负责。模型只接收用于摘要的新闻材料，原文链接由系统保留。
+            AI 搜索可使用千问原生联网或 DeepSeek
+            拆词。搜索词和可选的摘要材料会发给模型。
           </p>
           <div className="matrix-wrap">
             <table className="matrix">
@@ -305,10 +306,18 @@ export default function ModelConfig({ act }: Props) {
                       <code>{item.tool}</code>
                     </td>
                     <td>
-                      <span className="badge red">不允许</span>
+                      {item.tool === "search_web" ? (
+                        "拆词检索"
+                      ) : (
+                        <span className="badge red">不允许</span>
+                      )}
                     </td>
                     <td>
-                      <span className="badge red">不允许</span>
+                      {item.qwen ? (
+                        "原生联网"
+                      ) : (
+                        <span className="badge red">不允许</span>
+                      )}
                     </td>
                     <td>{item.reason}</td>
                   </tr>

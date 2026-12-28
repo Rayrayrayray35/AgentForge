@@ -109,12 +109,17 @@ def online_digest(news, articles, config, use_ai, language="zh", style="standard
             snippet = snippet[: limit - 1] + "…"
         body = summaries[index] if summaries else snippet or "新闻源仅提供标题，详情请查看原文。"
         publisher = re.sub(r"[\[\]()]", "", a["source"])
+        if a["via"].startswith(("千问", "DeepSeek")):
+            publisher = a["via"] + " · " + publisher
+        if len(a.get("publishers", [])) > 1:
+            publisher += f" · 同标题 {len(a['publishers'])} 个来源"
+        date_label = stamp.strftime("%m月%d日" if a["via"] == "千问联网" else "%m月%d日 %H:%M")
         kind = "相关动态 · " if a.get("notice") is False else ""
         lines.extend(
             [
                 f"### {index + 1}. {kind}{a['title']}",
                 body,
-                f"[{publisher} · {stamp:%m月%d日 %H:%M}]({a['url']})",
+                f"[{publisher} · {date_label}]({a['url']})",
             ]
         )
     lines.extend("> " + warning for warning in dict.fromkeys(news.warnings))

@@ -158,6 +158,7 @@ def dry_run(spec_id: str, version: int) -> dict:
     preview = spec.model_copy(update={"autonomy_level": 1}, deep=True)
     current = get_runtime()
     isolated = Runtime(allowed_domains=current.allowed_domains, blocked_domains=current.blocked_domains)
+    isolated.orchestrator.search_db = getattr(current.orchestrator, "search_db", None)
     isolated.orchestrator.model_config = dict(current.model_config)
     result = isolated.orchestrator.run(preview, version)
     return {

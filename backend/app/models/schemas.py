@@ -41,6 +41,8 @@ class SpecDraft(BaseModel):
     prompt: str = Field(min_length=1, max_length=500)
     schedule: str = Field(default="0 8 * * *", description="Five-field Cron expression in UTC")
     news_mode: Literal["offline", "online"] = "offline"
+    search_mode: Literal["free", "ai", "hybrid"] = "free"
+    search_depth: Literal["turbo", "max", "agent"] = "turbo"
     news_query: str = Field(default="", max_length=80)
     news_days: Literal[1, 3, 7, 30] = 7
     news_limit: int = Field(default=5, ge=1, le=8)

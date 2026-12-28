@@ -34,7 +34,7 @@ def test_default_model_configuration_and_compatibility():
         assert [item["tool"] for item in data["compatibility"]["tools"]] == TOOLS
         for item in data["compatibility"]["tools"]:
             assert item["deepseek"] is False
-            assert item["qwen"] is False
+            assert item["qwen"] == (item["tool"] == "search_web")
             assert item["reason"]
 
 

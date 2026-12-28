@@ -20,6 +20,8 @@ class SpecValidator:
         elif not set(spec.tools).difference({ToolName.SEND_DIGEST, ToolName.DIFF_SNAPSHOT}):
             errors["tools"] = "tools 至少需要一种信息来源"
         if spec.news_mode == "online":
+            if spec.search_mode != "free" and ToolName.SEARCH_WEB not in spec.tools:
+                errors["tools"] = "AI 联网和混合搜索需要启用网页搜索"
             if not spec.news_query.strip() or detect_pii(spec.news_query) or "://" in spec.news_query:
                 errors["news_query"] = "请填写公开的新闻关键词，避免网址、邮箱或电话号码"
             if not {ToolName.SEARCH_WEB, ToolName.READ_FEED}.intersection(spec.tools):
