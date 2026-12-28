@@ -91,7 +91,7 @@ def online_digest(news, articles, config, use_ai, language="zh", style="standard
     lines = [
         f"# {news.query} · 新闻简报",
         f"**联网采集 · {mode}**",
-        f"近 {news.days} 天 · {len(articles)} 条 · 北京时间 {news.now.astimezone(BEIJING):%Y年%m月%d日 %H:%M}",
+        f"近 {news.days} 天 · {len(articles)} 条 · {news.ranking_label} · 北京时间 {news.now.astimezone(BEIJING):%Y年%m月%d日 %H:%M}",
     ]
     if not summaries and language == "en":
         news.warnings.append("英文摘要需要 AI，当前摘录保留新闻原文语言。")

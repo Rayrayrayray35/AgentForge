@@ -132,6 +132,10 @@ def parse_feed(data: bytes, source: str, query: str, since: datetime, now: datet
             continue
         if source == "Google 新闻" or summary.startswith(title):
             summary = ""
+        source_node = node.find("source")
+        origin = urlsplit(url).hostname
+        if source == "Google 新闻" and source_node is not None:
+            origin = urlsplit(article_link(source_node.get("url", ""))).hostname or origin
         items.append(
             {
                 "title": title,
@@ -139,6 +143,7 @@ def parse_feed(data: bytes, source: str, query: str, since: datetime, now: datet
                 "url": url,
                 "source": publisher,
                 "via": source,
+                "origin": origin,
                 "published": stamp.isoformat(),
                 "snippet": summary,
             }
@@ -194,33 +199,105 @@ def split_topics(query):
     return topics[:5] + [" ".join(topics[5:])] if len(topics) > 6 else topics or [query]
 
 
-def balanced(items, topics, limit, popular):
-    groups = {t: [] for t in topics}
-    for row in items:
-        groups[row["topic"]].append(row)
+RANK_LABELS = {
+    "recent": "最新优先",
+    "popular": "热点优先",
+    "authority": "权威优先",
+    "combined": "综合推荐",
+}
+INSTITUTIONS = (
+    "gov.cn",
+    "gov",
+    "edu.cn",
+    "edu",
+    "ac.cn",
+    "ac.uk",
+    "cas.cn",
+    "who.int",
+    "un.org",
+    "chsi.com.cn",
+)
+SPECIALISTS = (
+    "nature.com",
+    "science.org",
+    "ieee.org",
+    "acm.org",
+    "thelancet.com",
+    "xinhuanet.com",
+    "news.cn",
+    "people.com.cn",
+)
 
-    def priority(a):
-        host = urlsplit(a["url"]).hostname
-        official = host.endswith((".edu.cn", ".gov.cn", ".edu")) or "大学" in a["source"]
-        return (
-            a.get("notice", False),
-            official,
-            -a["position"] if popular else 0,
-            a["published"],
-            bool(a["snippet"]),
+
+def authority(row):
+    host = row.get("origin") or urlsplit(row["url"]).hostname or ""
+    if any(domain_matches(host, d) for d in INSTITUTIONS):
+        return 1.0
+    if any(domain_matches(host, d) for d in SPECIALISTS):
+        return 0.85
+    return 0.0
+
+
+def ranked(items, topics, limit, mode, now, query):
+    # Count distinct publishers before deduplication. Carry evidence across the
+    # search/feed result limits, without counting repeated requests as new votes.
+    evidence = {}
+    candidates = []
+    for row in items:
+        key = re.sub(r"[\W_]+", "", row["title"].lower())
+        if not key:
+            continue
+        sources = evidence.setdefault(key, set())
+        sources.update(row.get("publishers", ()))
+        host = row.get("origin") or urlsplit(row["url"]).hostname
+        sources.add(
+            row["source"]
+            if host in ("news.google.com", "www.bing.com")
+            else host.removeprefix("www.")
         )
+        candidates.append((key, row))
+    groups = {t: [] for t in topics or [""]}
+    for key, row in candidates:
+        topic = row.get("topic", "") if topics else ""
+        groups[topic].append({**row, "publishers": sorted(evidence[key])})
+
+    def priority(row):
+        stamp = datetime.fromisoformat(row["published"])
+        if mode == "recent":
+            return (stamp, bool(row["snippet"]))
+        trust = authority(row)
+        if mode == "authority":
+            return (trust, stamp, bool(row["snippet"]))
+        fresh = 1 / (1 + max(0, (now - stamp).total_seconds()) / 43200)
+        coverage = min(1, (len(row["publishers"]) - 1) / 4)
+        heat = 0.6 * coverage + 0.25 / (1 + row.get("position", 0)) + 0.15 * fresh
+        if mode == "popular":
+            return (heat, stamp)
+        relevance = 1 if matches(row.get("topic") or query, row["title"]) else 0.35
+        if "notice" in row:
+            relevance = 1 if row["notice"] else 0.3
+        return (0.35 * relevance + 0.25 * heat + 0.2 * fresh + 0.2 * trust, stamp)
 
     for group in groups.values():
         group.sort(key=priority, reverse=True)
     picked = []
+    urls = set()
+    titles = []
     while len(picked) < limit and any(groups.values()):
         for group in groups.values():
             while group and len(picked) < limit:
                 row = group.pop(0)
-                if len(select_articles(picked + [row], len(picked) + 1)) > len(picked):
-                    picked.append(row)
-                    break
-    return sorted(picked, key=lambda a: topics.index(a["topic"]))
+                url = row["url"].split("?")[0].rstrip("/")
+                title = re.sub(r"[\W_]+", "", row["title"].lower())
+                if url in urls or any(
+                    SequenceMatcher(None, title, other).ratio() >= 0.84 for other in titles
+                ):
+                    continue
+                urls.add(url)
+                titles.append(title)
+                picked.append(row)
+                break
+    return sorted(picked, key=lambda a: topics.index(a["topic"])) if topics else picked
 
 
 class NewsCollector:
@@ -242,6 +319,7 @@ class NewsCollector:
         self.report = ""
         self.days = spec.news_days
         self.ranking = spec.ranking
+        self.ranking_label = RANK_LABELS[self.ranking]
         self.limit = spec.news_limit
         self.now = ensure_utc(now)
         self.allowed = allowed
@@ -275,26 +353,11 @@ class NewsCollector:
                 self.warnings.append("本次没有可直接读取正文的站点，使用新闻源提供的内容。")
         return None
 
+    def rank(self, rows, limit):
+        return ranked(rows, self.topics, limit, self.ranking, self.now, self.query)
+
     def selected(self):
-        if self.free and (len(self.topics) > 1 or self.campus):
-            return balanced(self.items, self.topics, self.limit, self.ranking == "popular")
-        if self.ranking == "recent":
-            return select_articles(self.items, self.limit)
-        # Independent coverage, source order and recency are proxies for popularity.
-        rows = select_articles(self.items, len(self.items))
-
-        def score(row):
-            title = re.sub(r"[\W_]+", "", row["title"].lower())
-            sources = {
-                a["source"]
-                for a in self.items
-                if SequenceMatcher(None, title, re.sub(r"[\W_]+", "", a["title"].lower())).ratio()
-                >= 0.72
-            }
-            hours = (self.now - datetime.fromisoformat(row["published"])).total_seconds() / 3600
-            return 4 * len(sources) + 2 / (1 + row.get("position", 0)) + 3 / (1 + hours / 12)
-
-        return sorted(rows, key=score, reverse=True)[: self.limit]
+        return self.rank(self.items, self.limit)
 
     def accept(self, result):
         # Only merge after the gateway has accepted the result within its timeout.
@@ -365,7 +428,7 @@ class NewsCollector:
                 items.extend(rows)
                 warnings.extend(errors)
         return {
-            key: select_articles(items, limit),
+            key: self.rank(items, limit),
             "warnings": warnings,
             "providers": list(sources),
         }
@@ -474,7 +537,7 @@ class NewsCollector:
         if missing:
             report += "。未命中：" + "、".join(missing)
         return {
-            "results": balanced(rows, self.topics, args["max_results"], self.ranking == "popular"),
+            "results": self.rank(rows, args["max_results"]),
             "warnings": [
                 s + (" 部分请求失败。" if s in counts else " 暂不可用。") for s in sorted(failures)
             ],

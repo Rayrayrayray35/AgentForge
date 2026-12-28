@@ -1,4 +1,9 @@
-import { Preferences, readOptions, OutputFields } from "./Preferences";
+import {
+  Preferences,
+  readOptions,
+  OutputFields,
+  rankNames,
+} from "./Preferences";
 import { DigestPreview } from "./DigestPreview";
 import { useReducer, useState, useEffect, useRef } from "react";
 import {
@@ -922,9 +927,7 @@ export default function Studio({
                             (k === "schedule"
                               ? summary(String(hints[k]))
                               : k === "ranking"
-                                ? hints[k] === "popular"
-                                  ? "热点优先"
-                                  : "最新优先"
+                                ? rankNames[hints[k] as Draft["ranking"]]
                                 : k === "language"
                                   ? hints[k] === "en"
                                     ? "英文"
@@ -961,9 +964,8 @@ export default function Studio({
                         " 天 · 最多 " +
                         d.news_limit +
                         " 条" +
-                        (d.ranking === "popular"
-                          ? " · 热点优先"
-                          : " · 最新优先") +
+                        " · " +
+                        rankNames[d.ranking] +
                         (!d.use_ai
                           ? " · 免费联网，新闻摘录"
                           : modelHint === ""
@@ -1088,11 +1090,6 @@ export default function Studio({
                           </label>
                         </div>
                         <OutputFields d={d} change={update} />
-                        {d.ranking === "popular" && (
-                          <p>
-                            热点排序综合多个媒体的报道、新闻源顺序和时效性，不代表平台热搜榜。
-                          </p>
-                        )}
                         <p>
                           {d.tools.includes("search_web")
                             ? "搜索关键词会发送至必应和 Google 新闻。"

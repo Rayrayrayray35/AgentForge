@@ -13,6 +13,21 @@ export type Options = Pick<
   | "ranking"
   | "use_ai"
 >;
+export const rankNames = {
+  recent: "最新优先",
+  popular: "热点优先",
+  authority: "权威优先",
+  combined: "综合推荐",
+};
+const rankHelp = {
+  recent: "按发布时间从新到旧排列，网页结果使用索引时间。",
+  popular:
+    "根据同一标题的来源数、搜索排名和时效估算热度，未接入社交平台讨论量。",
+  authority:
+    "优先展示可识别的政府、高校、科研机构和部分专业媒体来源。来源类型不保证内容准确。",
+  combined:
+    "综合主题相关性、估算热度、时效和来源可信度。高校周报会优先考虑公告。",
+};
 const defaults: Options = {
   news_mode: "offline",
   news_days: 7,
@@ -43,45 +58,51 @@ export function OutputFields({
   change: (v: Partial<Options>) => void;
 }) {
   return (
-    <div className="news-grid output-fields">
-      <label>
-        新闻排序
-        <select
-          value={d.ranking}
-          onChange={(e) =>
-            change({ ranking: e.target.value as Options["ranking"] })
-          }
-        >
-          <option value="recent">最新优先</option>
-          <option value="popular">热点优先</option>
-        </select>
-      </label>
-      <label>
-        简报格式
-        <select
-          value={d.brief_style}
-          onChange={(e) =>
-            change({ brief_style: e.target.value as Options["brief_style"] })
-          }
-        >
-          <option value="standard">标准摘要</option>
-          <option value="short">一句话速览</option>
-          <option value="analysis">影响分析</option>
-        </select>
-      </label>
-      <label>
-        AI 摘要语言
-        <select
-          value={d.language}
-          onChange={(e) =>
-            change({ language: e.target.value as Options["language"] })
-          }
-        >
-          <option value="zh">中文</option>
-          <option value="en">英文</option>
-        </select>
-      </label>
-    </div>
+    <>
+      <div className="news-grid output-fields">
+        <label>
+          新闻排序
+          <select
+            value={d.ranking}
+            onChange={(e) =>
+              change({ ranking: e.target.value as Options["ranking"] })
+            }
+          >
+            {Object.entries(rankNames).map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label>
+          简报格式
+          <select
+            value={d.brief_style}
+            onChange={(e) =>
+              change({ brief_style: e.target.value as Options["brief_style"] })
+            }
+          >
+            <option value="standard">标准摘要</option>
+            <option value="short">一句话速览</option>
+            <option value="analysis">影响分析</option>
+          </select>
+        </label>
+        <label>
+          AI 摘要语言
+          <select
+            value={d.language}
+            onChange={(e) =>
+              change({ language: e.target.value as Options["language"] })
+            }
+          >
+            <option value="zh">中文</option>
+            <option value="en">英文</option>
+          </select>
+        </label>
+      </div>
+      <p aria-live="polite">{rankHelp[d.ranking]} 多主题按组排序，轮流选取。</p>
+    </>
   );
 }
 export function Preferences({

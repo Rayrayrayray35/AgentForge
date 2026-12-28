@@ -320,3 +320,65 @@ def test_free_site_constraint_and_web_fallback(monkeypatch):
 def test_campus_notice_priority():
     assert not news.NOTICE.search("大学招生形势变化，申请者增加")
     assert news.NOTICE.search("大学招生申请指南")
+
+
+@pytest.mark.parametrize(
+    ("mode", "label", "winner"),
+    [
+        ("recent", "最新优先", "行业快讯"),
+        ("popular", "热点优先", "多家媒体报道"),
+        ("authority", "权威优先", "研究报告"),
+        ("combined", "综合推荐", "人工智能新成果"),
+    ],
+)
+def test_four_rankings(mode, label, winner):
+    from app.services.intent import infer
+
+    hints = infer("汇总" + label + "净水器新闻")
+    assert hints["ranking"] == mode and hints["news_query"] == "净水器"
+    now = datetime.now(UTC)
+
+    def row(title, host, hours, position):
+        return {
+            "title": title,
+            "url": "https://" + host + "/a",
+            "source": host,
+            "via": "必应新闻",
+            "position": position,
+            "published": (now - timedelta(hours=hours)).isoformat(),
+            "snippet": "人工智能",
+        }
+
+    rows = [
+        row("行业快讯", "latest.com", 0, 8),
+        row("研究报告", "lab.edu.cn", 68, 7),
+        row("人工智能新成果", "nature.com", 1, 0),
+    ]
+    rows.extend(row("多家媒体报道", f"paper{i}.com", 6, 1) for i in range(5))
+    spec = SpecDraft(name="测试", prompt="测试", ranking=mode, news_query="人工智能")
+    for free in (True, False):
+        collector = news.NewsCollector(spec, now, free=free)
+        dataset = [dict(r, topic="人工智能") for r in rows] if free else rows
+        collector.accept({"results": collector.rank(dataset, 10)})
+        result = collector.selected()
+        assert len(result) == 4
+        assert result[0]["title"] == winner
+        assert len(next(r for r in result if r["title"] == "多家媒体报道")["publishers"]) == 5
+
+
+def test_authority_requires_matching_domain():
+    assert news.authority({"url": "https://school.edu.cn.invalid/article", "source": "某大学"}) == 0
+    assert news.authority({"url": "https://www.moe.gov.cn/article"}) == 1
+
+
+@pytest.mark.parametrize("mode", list(news.RANK_LABELS))
+def test_ranking_survives_save_and_preview(monkeypatch, mode):
+    packet = rss(datetime.now(UTC) - timedelta(minutes=1))
+    monkeypatch.setattr(news, "download", lambda *args: packet)
+    monkeypatch.setattr(ModelClient, "chat", offline)
+    with TestClient(app) as c:
+        path, _ = create(c, ranking=mode, use_ai=False, tools=["search_web", "send_digest"])
+        assert c.get(path).json()["ranking"] == mode
+        text = c.post(path + "/dry-run?version=1").raise_for_status().json()["preview"]
+        assert news.RANK_LABELS[mode] in text
+        assert text.count(ARTICLE) == 1

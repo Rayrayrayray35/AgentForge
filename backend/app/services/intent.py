@@ -58,7 +58,13 @@ def infer(text: str) -> dict:
         values["brief_style"] = "analysis"
     elif re.search("简短|一句话|精简|简讯|速览", text):
         values["brief_style"] = "short"
-    if re.search("热门|热点|热度|热搜|最热", text):
+    if re.search("综合推荐|综合排序", text):
+        values["ranking"] = "combined"
+    elif re.search("权威优先|官方优先|优先官方|优先权威", text):
+        values["ranking"] = "authority"
+    elif "最新优先" in text:
+        values["ranking"] = "recent"
+    elif re.search("热门|热点|热度|热搜|最热", text):
         values["ranking"] = "popular"
     elif re.search("最新|按时间", text):
         values["ranking"] = "recent"
@@ -68,6 +74,9 @@ def infer(text: str) -> dict:
         values["news_mode"] = "offline"
     elif "联网" in text:
         values["news_mode"] = "online"
+    text = re.sub(
+        "综合推荐|综合排序|权威优先|官方优先|优先官方|优先权威|热点优先|最新优先", "", text
+    )
     quoted = re.search(r'[「“《"]([^”」》"]{1,32})[”」》"]', text)
     topics = TOPIC.findall(
         re.sub(r"AI\s*摘要|AI\s*生成|不用\s*AI|不要\s*AI|关闭\s*AI", "", text, flags=re.IGNORECASE)
