@@ -1,3 +1,4 @@
+import { ActivityPanel } from "./ActivityPanel";
 import { useEffect, useState, useCallback } from "react";
 import {
   PanelsTopLeft,
@@ -83,7 +84,13 @@ applyTheme(localStorage.getItem("af.theme") || "system");
 matchMedia("(prefers-color-scheme:dark)").addEventListener("change", () =>
   applyTheme(localStorage.getItem("af.theme") || "system"),
 );
-function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
+function Workspace({
+  user,
+  onLogout,
+}: {
+  user: User;
+  onLogout: (expired?: boolean) => void;
+}) {
   const confirm = useConfirm();
   const toast = useToast();
   const admin = user.role === "admin";
@@ -159,9 +166,10 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         await action();
       } catch (e) {
         if (e instanceof ApiError && e.code === 401) {
-          onLogout();
+          onLogout(true);
           return;
         }
+        if (e instanceof TypeError) setOnline(false);
         setError(explain(e));
         window.scrollTo(0, 0);
         document.querySelector(".content")?.scrollTo(0, 0);
@@ -175,21 +183,62 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
     void act("加载中", refresh);
   }, [act, refresh]);
   useEffect(() => {
-    if (busy || !online) return;
+    if (busy) return;
+    if (!online) {
+      let active = true;
+      const timer = setInterval(async () => {
+        try {
+          const signal = AbortSignal.timeout(2000);
+          const r = await fetch("/health", { signal, cache: "no-store" });
+          if (!active || !r.ok) return;
+          clearInterval(timer);
+          await act("刷新中", async () => {
+            await refresh();
+            window.dispatchEvent(new Event("af:reconnected"));
+          });
+        } catch {
+          /* keep polling while the tray restarts */
+        }
+      }, 3000);
+      return () => {
+        active = false;
+        clearInterval(timer);
+      };
+    }
     const check = () => {
       if (!document.hidden)
         void refresh().catch((e) => {
-          if (e instanceof ApiError && e.code === 401) onLogout();
+          if (e instanceof ApiError && e.code === 401) onLogout(true);
           else setError(explain(e));
         });
     };
     const timer = setInterval(check, 30000);
+    let live = true;
+    const ping = setInterval(async () => {
+      if (document.hidden) return;
+      try {
+        const r = await fetch("/health", {
+          cache: "no-store",
+          signal: AbortSignal.timeout(3000),
+        });
+        if (!r.ok) throw new Error();
+      } catch {
+        if (live) {
+          setOnline(false);
+          setError(
+            "本地服务暂时无法连接。请检查托盘中的 AgentForge，或重新打开程序。",
+          );
+        }
+      }
+    }, 6000);
     document.addEventListener("visibilitychange", check);
     return () => {
+      live = false;
+      clearInterval(ping);
       clearInterval(timer);
       document.removeEventListener("visibilitychange", check);
     };
-  }, [busy, online, refresh, onLogout]);
+  }, [busy, online, refresh, onLogout, act]);
   async function go(index: number, id = "") {
     dialog.current?.close();
     if (
@@ -444,7 +493,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
               <RefreshCw />
               刷新数据
             </button>
-            <button className="danger" onClick={onLogout}>
+            <button className="danger" onClick={() => onLogout()}>
               <LogOut />
               退出登录
             </button>
@@ -575,6 +624,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             )}
           </div>
         </div>
+        <ActivityPanel />
         {busy && (
           <div role="status" className="loading">
             <LoaderCircle className="spin" />
@@ -586,7 +636,19 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
             <AlertTriangle />
             {error}
             {!online && (
-              <button onClick={() => act("刷新中", refresh)}>重新连接</button>
+              <>
+                <small>正在自动重连…</small>
+                <button
+                  onClick={() =>
+                    act("刷新中", async () => {
+                      await refresh();
+                      window.dispatchEvent(new Event("af:reconnected"));
+                    })
+                  }
+                >
+                  重新连接
+                </button>
+              </>
             )}
             <button
               className="icon"
@@ -600,7 +662,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         <fieldset disabled={locked}>
           {ws &&
             (tab === 4 ||
-              tab === 0 ||
+              (tab === 0 && ws.budget.warning) ||
               (tab === 5 && (ws.budget.warning || ws.scheduler_error))) && (
               <div className={"workspace" + (ws.budget.warning ? " warn" : "")}>
                 <div className="budget-block">
@@ -723,7 +785,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
         <footer>
           本机工作区 · 按简报选择联网或离线，投递为模拟。
           {ws?.persistent ? "记录保存在本机。" : "临时会话重启后清空。"}
-          定时任务仅在程序开启期间运行。
+          关闭浏览器后仍可运行定时任务。退出程序请使用系统托盘菜单。
         </footer>
       </main>
     </div>
@@ -733,6 +795,7 @@ function Workspace({ user, onLogout }: { user: User; onLogout: () => void }) {
 function AppContent() {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
+  const [expired, setExpired] = useState(false);
 
   useEffect(() => {
     if (!getToken()) {
@@ -742,7 +805,12 @@ function AppContent() {
     api
       .me()
       .then((result) => setUser(result.user))
-      .catch(() => clearToken())
+      .catch((e) => {
+        if (e instanceof ApiError && e.code === 401) {
+          clearToken();
+          setExpired(true);
+        }
+      })
       .finally(() => setChecking(false));
   }, []);
 
@@ -756,14 +824,30 @@ function AppContent() {
       </main>
     );
   }
-  if (!user) return <Login onLogin={setUser} />;
+  if (!user)
+    return (
+      <>
+        {expired && (
+          <p className="reauth" role="status">
+            服务已重新连接或会话已过期，请重新登录。已保存的简报仍在本机。
+          </p>
+        )}
+        <Login
+          onLogin={(u) => {
+            setExpired(false);
+            setUser(u);
+          }}
+        />
+      </>
+    );
 
   return (
     <Workspace
       user={user}
-      onLogout={() => {
+      onLogout={(expired = false) => {
+        setExpired(expired);
         void api.logout().catch(() => undefined);
-        history.replaceState(null, "", location.pathname);
+        if (!expired) history.replaceState(null, "", location.pathname);
         clearToken();
         setUser(null);
       }}

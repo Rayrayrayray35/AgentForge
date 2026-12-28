@@ -1130,3 +1130,179 @@ button.ai-option {
     padding: 0 8px;
   }
 }
+.studio.grid.basic {
+  grid-template-columns: minmax(0, 1fr);
+  max-width: 900px;
+  margin: auto;
+}
+.editor-options,
+.probe,
+.safe-default,
+.intent-note {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.editor-options {
+  margin: 0 auto 18px;
+  justify-content: space-between;
+}
+.editor-options .defaults[open] {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.defaults summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+  color: var(--brand);
+  font-weight: 600;
+  font-size: 13px;
+  min-height: 36px;
+  padding: 0 8px;
+}
+.defaults summary svg,
+.safe-default svg,
+.activity-card svg {
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+}
+.defaults .fields {
+  margin-top: 6px;
+}
+.defaults .row {
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+.defaults select {
+  min-width: 0;
+  width: 100%;
+}
+.defaults label {
+  min-width: 0;
+}
+.safe-default,
+.intent-note {
+  padding: 13px 16px;
+  border-radius: 14px;
+  background: var(--brand-soft);
+  color: var(--label);
+  font-size: 13px;
+}
+.safe-default p,
+.intent-note p {
+  margin: 3px 0 0;
+  color: var(--label-2);
+}
+.safe-default button,
+.intent-note button {
+  margin-left: auto;
+  color: var(--brand);
+  background: var(--surface);
+}
+.safe-default > svg {
+  color: var(--green);
+}
+.intent-note {
+  background: var(--orange-soft);
+  margin: 14px 0;
+  overflow-wrap: anywhere;
+}
+.intent-note strong {
+  color: var(--orange);
+}
+.output-fields {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.news-grid.output-fields select {
+  padding-inline: 9px 24px;
+}
+.probe {
+  margin-top: 12px;
+}
+.probe small {
+  color: var(--label-2);
+}
+.activity-card {
+  position: fixed;
+  z-index: 55;
+  right: 22px;
+  bottom: 78px;
+  width: min(340px, calc(100vw - 32px));
+  border-radius: 20px;
+  padding: 18px 20px;
+  background: var(--surface);
+  border: 1px solid var(--separator);
+  box-shadow: var(--shadow-lg);
+  max-height: 75vh;
+  overflow: auto;
+}
+.activity-card ol {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.activity-card li {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: var(--label-2);
+  line-height: 2;
+  font-size: 13px;
+}
+.activity-card li svg {
+  color: var(--green);
+}
+.activity-card li.active,
+.activity-card li.active svg {
+  color: var(--brand);
+  font-weight: 650;
+}
+.activity-card button {
+  width: 100%;
+}
+.activity-card ~ .loading {
+  display: none;
+}
+.activity-card small {
+  color: var(--label-2);
+}
+.reauth {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(90%, 550px);
+  padding: 12px;
+  color: var(--label);
+  background: var(--surface);
+  border-radius: 14px;
+  z-index: 3;
+  text-align: center;
+  box-shadow: var(--shadow-sm);
+}
+.news-error button {
+  margin-right: 6px;
+  margin-bottom: 6px;
+}
+@media (max-width: 640px) {
+  .output-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .editor-options {
+    gap: 4px;
+  }
+  .editor-options .mode-picker button {
+    padding: 0 9px;
+  }
+  .activity-card {
+    right: 16px;
+    bottom: 82px;
+  }
+  .defaults .fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

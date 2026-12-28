@@ -4,6 +4,7 @@ import re
 from typing import ClassVar, Protocol
 
 from app.models.schemas import SpecDraft, ToolName
+from app.services.intent import clock_text, infer
 
 OUT_OF_SCOPE_MESSAGE = (
     "AgentForge 只支持周期性信息简报类任务，例如汇总新闻、RSS、报告或文档更新并生成简报；"
@@ -79,6 +80,7 @@ class DraftProvider(Protocol):
 
 def schedule_for(text: str, *, beijing: bool = False) -> str:
     """Extract a conservative subset of monthly/weekly/daily schedules in UTC."""
+    text = clock_text(text)
     days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
     monthly = re.search(r"每月\s*(\d{1,2})\s*[日号]", text)
     weekly = re.search(r"(?:每周|星期|周)([一二三四五六日天])", text)
@@ -160,7 +162,22 @@ class BuilderAgent:
 
         # Keep the order stable and remove duplicates.
         unique_tools = list(dict.fromkeys(tools))
+        hints = infer(text)
+        topic = hints.get("news_query")
+        if topic:
+            name = topic + (
+                "周报"
+                if "每周" in text
+                else "月报"
+                if "每月" in text
+                else "早报"
+                if re.search("早上|上午|早晨", text)
+                else "简报"
+            )
+        if hints.get("news_mode") == "online" and ToolName.READ_FEED not in unique_tools:
+            unique_tools.insert(1, ToolName.READ_FEED)
         return SpecDraft(
+            **hints,
             name=name,
             prompt=text or "Describe a recurring briefing.",
             schedule=schedule_for(text, beijing=beijing),

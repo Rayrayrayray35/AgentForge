@@ -24,6 +24,25 @@ export default function ModelConfig({ act }: Props) {
   const [baseUrl, setBaseUrl] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [saved, setSaved] = useState("");
+  const [result, report] = useState<{ ok: boolean; message: string }>();
+  useEffect(
+    () => report(undefined),
+    [apiKey, model, provider, baseUrl, version],
+  );
+  function test() {
+    report(undefined);
+    void act("测试模型连接", async () => {
+      report(
+        await api.testModel({
+          provider,
+          model: model.trim(),
+          version: version.trim(),
+          base_url: baseUrl.trim(),
+          api_key: apiKey.trim(),
+        }),
+      );
+    });
+  }
   const [showKey, setShowKey] = useState(false);
 
   function apply(data: ModelConfigData) {
@@ -231,6 +250,18 @@ export default function ModelConfig({ act }: Props) {
             <p className="success" role="status">
               <CheckCircle2 />
               {saved}
+            </p>
+          )}
+          <div className="probe">
+            <button onClick={test}>测试连接</button>
+            <small>只发送简短测试消息，不保存更改。服务商可能计费。</small>
+          </div>
+          {result && (
+            <p
+              role="status"
+              className={result.ok ? "success" : "notice warning"}
+            >
+              {result.message}
             </p>
           )}
           <div className="actions row">

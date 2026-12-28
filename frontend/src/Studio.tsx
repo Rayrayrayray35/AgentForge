@@ -1,3 +1,4 @@
+import { Preferences, readOptions, OutputFields } from "./Preferences";
 import { DigestPreview } from "./DigestPreview";
 import { useReducer, useState, useEffect, useRef } from "react";
 import {
@@ -92,6 +93,9 @@ const examples = [
   "每天北京时间 18:00 汇总高校招生、竞赛和奖学金公告。",
 ];
 const blank: Draft = {
+  language: "zh",
+  brief_style: "standard",
+  ranking: "recent",
   news_mode: "offline",
   news_query: "",
   news_days: 7,
@@ -163,6 +167,9 @@ function fromSpec(s?: Spec): Draft {
     news_days,
     news_limit,
     use_ai,
+    language,
+    brief_style,
+    ranking,
   } = s;
   return {
     name,
@@ -176,6 +183,9 @@ function fromSpec(s?: Spec): Draft {
     news_days,
     news_limit,
     use_ai,
+    language,
+    brief_style,
+    ranking,
   };
 }
 type Recovery = {
@@ -241,6 +251,47 @@ export default function Studio({
   const [previewFailed, setPreviewFailed] = useState(false);
   const [collecting, setCollecting] = useState(false);
   const online = d.news_mode === "online";
+  const prefKey = "af.prefs." + ws.workspace_id + "." + user.username;
+  const [pro, setPro] = useState(
+    () => localStorage.getItem(prefKey + ".view") === "pro",
+  );
+  function mode(next: boolean) {
+    setPro(next);
+    localStorage.setItem(prefKey + ".view", next ? "pro" : "basic");
+  }
+  const [hints, hint] = useState<Partial<Draft>>({});
+  const [hintError, setHintError] = useState("");
+  useEffect(() => {
+    hint({});
+    setHintError("");
+    if (step === 1 || !d.prompt.trim()) return;
+    let current = true;
+    const timer = window.setTimeout(async () => {
+      try {
+        const patch = await api.interpret(d.prompt);
+        if (current) hint(patch);
+      } catch (e) {
+        if (current && e instanceof ApiError && e.code === 422)
+          setHintError(e.fields.join(" "));
+      }
+    }, 350);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [d.prompt, step]);
+  const mismatches = (Object.keys(hints) as (keyof Draft)[]).filter(
+    (k) =>
+      k !== "news_mode" && (online || k === "schedule") && hints[k] !== d[k],
+  );
+  function applyHints() {
+    const values = { ...hints };
+    delete values.news_mode;
+    update(values);
+    bump();
+    move(2);
+  }
+
   const legacyTime = d.prompt.match(/工作日.*?(\d{1,2})[:：](\d{2})/);
   const timeHint =
     base &&
@@ -259,6 +310,11 @@ export default function Studio({
       const result = await api.preview(spec);
       if (result.error || !result.preview) {
         setPreviewFailed(true);
+        window.requestAnimationFrame(() =>
+          document
+            .querySelector(".news-error")
+            ?.scrollIntoView({ block: "center" }),
+        );
         setPreview(result.error || "未生成内容，请重新试运行。");
         return false;
       }
@@ -271,7 +327,7 @@ export default function Studio({
       return true;
     } catch (e) {
       setPreviewFailed(true);
-      setPreview("这次试运行未完成。请稍后重试。");
+      setPreview("这次试运行未完成。请确认本地服务已连接后重试。");
       throw e;
     } finally {
       setCollecting(false);
@@ -477,18 +533,32 @@ export default function Studio({
     }
     void act("生成草稿", async () => {
       setPreview(undefined);
-      const draft = await api.draft(d.prompt);
+      const [generated, patch] = await Promise.all([
+        api.draft(d.prompt),
+        api.interpret(d.prompt),
+      ]);
+      const prefs = readOptions(prefKey);
+      const draft: Draft = { ...generated, ...prefs, ...patch };
       const index = examples.indexOf(d.prompt);
       if (index >= 0) draft.name = exampleNames[index];
-      cleared.current = false;
-      if (/三条|3条/.test(d.prompt)) draft.news_limit = 3;
-      if (online) {
-        draft.news_mode = "online";
-        draft.news_query = suggestQuery(d.prompt) || d.news_query;
-        draft.news_days = d.news_days;
-        draft.use_ai = d.use_ai;
-        draft.tools = d.tools;
+      if (base || d.name) {
+        draft.news_mode = patch.news_mode || d.news_mode;
+        draft.use_ai = patch.use_ai ?? d.use_ai;
+        draft.news_days = patch.news_days ?? d.news_days;
+        draft.news_limit = patch.news_limit ?? d.news_limit;
+        draft.brief_style = patch.brief_style || d.brief_style;
+        draft.ranking = patch.ranking || d.ranking;
+        draft.language = patch.language || d.language;
+        draft.owner_id = d.owner_id;
+        draft.autonomy_level = d.autonomy_level;
       }
+      if (draft.tools.includes("parse_document")) draft.news_mode = "offline";
+      if (draft.news_mode === "online") {
+        if (online) draft.tools = d.tools;
+        else if (!draft.tools.includes("read_feed"))
+          draft.tools.splice(1, 0, "read_feed");
+      }
+      cleared.current = false;
       set(draft);
       bump();
       move(2);
@@ -499,6 +569,7 @@ export default function Studio({
   async function save(validate: boolean) {
     const e = check(d);
     show(e);
+    if (e.tools || e.owner_id) mode(true);
     if (Object.keys(e).length) {
       setTimeout(() => {
         const field = document.querySelector<HTMLElement>(
@@ -551,7 +622,7 @@ export default function Studio({
         load(checked);
         move(3);
         if (!(await tryPreview(checked))) {
-          toast("校验已通过，试运行失败。请查看提示。", "warning");
+          toast("校验已通过，试运行未完成。", "warning");
           return;
         }
       }
@@ -620,6 +691,7 @@ export default function Studio({
           await go(1, "");
           throw new Error("请求已处理或版本已改变，请先核对运行记录。");
         }
+        if (error instanceof TypeError) throw error;
         if (!(error instanceof ApiError) || error.code >= 500)
           throw new Error(
             "运行结果暂时未知，请先查看运行记录。重试会复用本次请求编号。",
@@ -627,7 +699,10 @@ export default function Studio({
         throw error;
       }
       sessionStorage.removeItem(token);
-      toast("已创建运行任务", "success");
+      toast(
+        r.state === "cancelled" ? "已取消运行" : "已创建运行任务",
+        "success",
+      );
       await go(1, r.id);
     });
   }
@@ -651,6 +726,9 @@ export default function Studio({
     ? base
     : versions.find((v) => v.version === (base?.version || 0) - 1);
   const names: Record<keyof Draft, string> = {
+    language: "摘要语言",
+    brief_style: "简报格式",
+    ranking: "新闻排序",
     news_mode: "采集模式",
     news_query: "搜索关键词",
     news_days: "时间范围（天）",
@@ -691,6 +769,21 @@ export default function Studio({
       <div className="between title">
         <h1>{base ? base.name : "创建简报"}</h1>
         <small role="status">{dirty ? local : ""}</small>
+      </div>
+      <div className="editor-options">
+        <div className="mode-picker" role="group" aria-label="编辑模式">
+          <button aria-pressed={!pro} onClick={() => mode(false)}>
+            普通模式
+          </button>
+          <button aria-pressed={pro} onClick={() => mode(true)}>
+            专业模式
+          </button>
+        </div>
+        <Preferences
+          storageKey={prefKey}
+          admin={user.role === "admin"}
+          modelSettings={() => void go(3, "")}
+        />
       </div>
       <ol className="steps">
         {["描述需求", "配置任务", "预览确认", "发布结果"].map((name, i) => (
@@ -736,7 +829,7 @@ export default function Studio({
             </button>
           </p>
         )}
-        <div className={"studio grid step-" + step}>
+        <div className={"studio grid step-" + step + (pro ? "" : " basic")}>
           <div className="stack">
             <section hidden={step !== 1} className="card composer">
               <div className="spread">
@@ -816,6 +909,45 @@ export default function Studio({
                   <StateBadge state={status} />
                 </div>
               </div>
+              {status !== "archived" && !stale && mismatches.length > 0 && (
+                <div className="intent-note">
+                  <div>
+                    <strong>需求与配置有差异</strong>
+                    <p>
+                      {mismatches
+                        .map(
+                          (k) =>
+                            names[k] +
+                            " · " +
+                            (k === "schedule"
+                              ? summary(String(hints[k]))
+                              : k === "ranking"
+                                ? hints[k] === "popular"
+                                  ? "热点优先"
+                                  : "最新优先"
+                                : k === "language"
+                                  ? hints[k] === "en"
+                                    ? "英文"
+                                    : "中文"
+                                  : k === "brief_style"
+                                    ? hints[k] === "analysis"
+                                      ? "影响分析"
+                                      : "一句话速览"
+                                    : k === "use_ai"
+                                      ? "仅摘录"
+                                      : String(hints[k])),
+                        )
+                        .join("，")}
+                    </p>
+                  </div>
+                  <button onClick={applyHints}>按需求调整</button>
+                </div>
+              )}
+              {hintError && (
+                <p role="alert" className="notice warning">
+                  {hintError}
+                </p>
+              )}
               {step !== 2 && base && (
                 <div className="review-box">
                   <p>{d.prompt}</p>
@@ -829,7 +961,16 @@ export default function Studio({
                         " 天 · 最多 " +
                         d.news_limit +
                         " 条" +
-                        (d.use_ai ? " · 优先 AI 摘要，可能计费" : " · 新闻摘录")
+                        (d.ranking === "popular"
+                          ? " · 热点优先"
+                          : " · 最新优先") +
+                        (!d.use_ai
+                          ? " · 新闻摘录"
+                          : modelHint === ""
+                            ? " · 无密钥，使用新闻摘录"
+                            : " · AI " +
+                              (d.language === "en" ? "英文" : "中文") +
+                              "摘要，可能计费")
                       : "离线模拟 · 不联网，不调用 AI"}
                   </p>
                   <p>
@@ -946,6 +1087,12 @@ export default function Studio({
                             </select>
                           </label>
                         </div>
+                        <OutputFields d={d} change={update} />
+                        {d.ranking === "popular" && (
+                          <p>
+                            热点排序综合多个媒体的报道、新闻源顺序和时效性，不代表平台热搜榜。
+                          </p>
+                        )}
                         <p>
                           {d.tools.includes("search_web")
                             ? "仅将搜索关键词发给必应和 Google 新闻。"
@@ -1004,39 +1151,60 @@ export default function Studio({
                     </div>
                   )}
                   <Schedule
+                    professional={pro}
                     key={revision}
                     cron={d.schedule}
                     change={(schedule) => update({ schedule })}
                   />
                   {field("schedule")}
-                  <label>
-                    任务负责人
-                    <input
-                      value={d.owner_id}
-                      onChange={(e) => update({ owner_id: e.target.value })}
-                    />
-                    {field("owner_id")}
-                  </label>
-                  <label>
-                    自主级别
-                    <select
-                      value={d.autonomy_level}
-                      onChange={(e) =>
-                        update({ autonomy_level: +e.target.value })
-                      }
-                    >
-                      <option value="0">L0 · 全部人工审批</option>
-                      <option value="1">L1 · 投递前审批</option>
-                      <option value="2">L2 · 允许自动投递给本人</option>
-                    </select>
-                    <small className="field-hint">
-                      {d.autonomy_level === 0
-                        ? "每次运行与投递都需要人工审批。"
-                        : d.autonomy_level === 1
-                          ? "生成简报后、投递前需要人工审批。"
-                          : "完成 3 次无异常投递后，仅允许向本人自动投递。"}
-                    </small>
-                  </label>
+                  {pro ? (
+                    <>
+                      <label>
+                        任务负责人
+                        <input
+                          value={d.owner_id}
+                          onChange={(e) => update({ owner_id: e.target.value })}
+                        />
+                        {field("owner_id")}
+                      </label>
+                      <label>
+                        自主级别
+                        <select
+                          value={d.autonomy_level}
+                          onChange={(e) =>
+                            update({ autonomy_level: +e.target.value })
+                          }
+                        >
+                          <option value="0">L0 · 全部人工审批</option>
+                          <option value="1">L1 · 投递前审批</option>
+                          <option value="2">L2 · 允许自动投递给本人</option>
+                        </select>
+                        <small className="field-hint">
+                          {d.autonomy_level === 0
+                            ? "每次运行与投递都需要人工审批。"
+                            : d.autonomy_level === 1
+                              ? "生成简报后、投递前需要人工审批。"
+                              : "完成 3 次无异常投递后，仅允许向本人自动投递。"}
+                        </small>
+                      </label>
+                    </>
+                  ) : (
+                    <div className="wide safe-default">
+                      <ShieldCheck />
+                      <div>
+                        <b>
+                          {d.autonomy_level === 2
+                            ? "满足条件时自动投递给本人"
+                            : "投递前需要人工确认"}
+                        </b>
+                        <p>
+                          收件人 {d.owner_id} ·{" "}
+                          {online ? "联网采集" : "本地演练"} · 模拟投递
+                        </p>
+                      </div>
+                      <button onClick={() => mode(true)}>高级设置</button>
+                    </div>
+                  )}
                 </div>
               )}
               {previous && edits.length > 0 && (
@@ -1106,8 +1274,34 @@ export default function Studio({
                   </div>
                   {previewFailed ? (
                     <div className="news-error" role="alert">
-                      <strong>试运行未完成</strong>
+                      <strong>
+                        {preview.includes("已取消")
+                          ? "试运行已取消"
+                          : "试运行未完成"}
+                      </strong>
                       <p>{preview}</p>
+                      {base && (
+                        <button
+                          disabled={stale}
+                          onClick={() =>
+                            act("重试预览", async () => {
+                              await tryPreview(base);
+                            })
+                          }
+                        >
+                          重新试运行
+                        </button>
+                      )}
+                      {online && (
+                        <button
+                          onClick={() => {
+                            chooseMode(false);
+                            move(2);
+                          }}
+                        >
+                          改用离线模拟
+                        </button>
+                      )}
                     </div>
                   ) : (
                     <DigestPreview text={preview} />
@@ -1188,7 +1382,7 @@ export default function Studio({
               </div>
             </section>
           </div>
-          <section hidden={step !== 2} className="card tools">
+          <section hidden={step !== 2 || !pro} className="card tools">
             <div className="spread">
               <h2>
                 <Blocks />

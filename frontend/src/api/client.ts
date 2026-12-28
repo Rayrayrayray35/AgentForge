@@ -13,6 +13,9 @@ export interface Draft {
   schedule: string;
   owner_id: string;
   autonomy_level: number;
+  language: "zh" | "en";
+  brief_style: "standard" | "analysis" | "short";
+  ranking: "recent" | "popular";
   news_mode: "offline" | "online";
   news_query: string;
   news_days: number;
@@ -137,34 +140,47 @@ async function request<T>(
   method?: "GET" | "POST" | "PUT",
 ): Promise<T> {
   const verb = method ?? (body ? "POST" : "GET");
-  const response = await fetch("/api/" + path, {
-    method: verb,
-    signal: AbortSignal.timeout(
-      (path === "runs" && body) || path.includes("/dry-run") ? 190000 : 30000,
-    ),
-    headers: {
-      ...(body ? { "Content-Type": "application/json" } : {}),
-      ...authHeaders(),
-    },
-    ...(body && { body: JSON.stringify(body) }),
-  });
-  const data = await response.json().catch(() => null);
-  if (!response.ok) {
-    const detail = data?.detail;
-    throw new ApiError(
-      response.status,
-      Array.isArray(detail)
-        ? detail.map((e) => e.loc?.slice(1).join(".") + " " + e.msg)
-        : [detail].filter(Boolean),
-    );
+  const task =
+    body && (path === "runs" || path.includes("/dry-run"))
+      ? crypto.randomUUID()
+      : "";
+  const emit = (id: string) =>
+    window.dispatchEvent(new CustomEvent("af:activity", { detail: id }));
+  if (task) emit(task);
+  try {
+    const response = await fetch("/api/" + path, {
+      method: verb,
+      signal: AbortSignal.timeout(
+        (path === "runs" && body) || path.includes("/dry-run") ? 190000 : 30000,
+      ),
+      headers: {
+        ...(body ? { "Content-Type": "application/json" } : {}),
+        ...authHeaders(),
+        ...(task ? { "X-Activity": task } : {}),
+      },
+      ...(body && { body: JSON.stringify(body) }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      const detail = data?.detail;
+      throw new ApiError(
+        response.status,
+        Array.isArray(detail)
+          ? detail.map((e) => e.loc?.slice(1).join(".") + " " + e.msg)
+          : [detail].filter(Boolean),
+      );
+    }
+    if (!data) throw new Error("响应格式异常，请检查 API 服务");
+    return data;
+  } finally {
+    if (task) emit("");
   }
-  if (!data) throw new Error("响应格式异常，请检查 API 服务");
-  return data;
 }
 export function explain(error: unknown) {
   if (error instanceof DOMException && error.name === "TimeoutError")
     return "请求超时，请刷新确认操作结果。";
-  if (error instanceof TypeError) return "连接失败，请检查本地服务并刷新。";
+  if (error instanceof TypeError)
+    return "本地服务暂时无法连接。请检查托盘中的 AgentForge，或重新打开程序。";
   return error instanceof Error ? error.message : "操作失败，请刷新重试。";
 }
 
@@ -280,7 +296,22 @@ function authHeaders(): Record<string, string> {
   const token = getToken();
   return token ? { "X-Auth-Token": token } : {};
 }
+export type Progress = {
+  steps: string[];
+  elapsed: number;
+  cancelled: boolean;
+  sealed: boolean;
+};
 export const api = {
+  progress: (id: string, stop = false) =>
+    request<Progress>(
+      "progress/" + id + (stop ? "/cancel" : ""),
+      stop ? {} : undefined,
+    ),
+  interpret: (prompt: string) =>
+    request<Partial<Draft>>("specs/interpret", { prompt }),
+  testModel: (config: object) =>
+    request<{ ok: boolean; message: string }>("model/test", config),
   login: (username: string, password: string) =>
     request<AuthResponse>("auth/login", { username, password }),
   me: () => request<{ user: User }>("auth/me"),

@@ -113,7 +113,7 @@ def parse_feed(data: bytes, source: str, query: str, since: datetime, now: datet
     if root.find("channel") is None:
         raise ValueError("invalid RSS")
     items = []
-    for node in root.findall("./channel/item")[:200]:
+    for position, node in enumerate(root.findall("./channel/item")[:200]):
         fields = {c.tag.split("}")[-1].lower(): (c.text or "").strip() for c in node}
         try:
             stamp = ensure_utc(parsedate_to_datetime(fields.get("pubdate", "")))
@@ -135,6 +135,7 @@ def parse_feed(data: bytes, source: str, query: str, since: datetime, now: datet
         items.append(
             {
                 "title": title,
+                "position": position,
                 "url": url,
                 "source": publisher,
                 "via": source,
@@ -181,6 +182,7 @@ class NewsCollector:
     def __init__(self, spec, now, allowed=None, blocked=None):
         self.query = " ".join(spec.news_query.split())
         self.days = spec.news_days
+        self.ranking = spec.ranking
         self.limit = spec.news_limit
         self.now = ensure_utc(now)
         self.allowed = allowed
@@ -212,7 +214,23 @@ class NewsCollector:
         return None
 
     def selected(self):
-        return select_articles(self.items, self.limit)
+        if self.ranking == "recent":
+            return select_articles(self.items, self.limit)
+        # Independent coverage, source order and recency are proxies for popularity.
+        rows = select_articles(self.items, len(self.items))
+
+        def score(row):
+            title = re.sub(r"[\W_]+", "", row["title"].lower())
+            sources = {
+                a["source"]
+                for a in self.items
+                if SequenceMatcher(None, title, re.sub(r"[\W_]+", "", a["title"].lower())).ratio()
+                >= 0.72
+            }
+            hours = (self.now - datetime.fromisoformat(row["published"])).total_seconds() / 3600
+            return 4 * len(sources) + 2 / (1 + row.get("position", 0)) + 3 / (1 + hours / 12)
+
+        return sorted(rows, key=score, reverse=True)[: self.limit]
 
     def accept(self, result):
         # Only merge after the gateway has accepted the result within its timeout.
