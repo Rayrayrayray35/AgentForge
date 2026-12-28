@@ -47,7 +47,7 @@ class SpecDraft(BaseModel):
     use_ai: bool = True
     language: Literal["zh", "en"] = "zh"
     brief_style: Literal["standard", "short", "analysis"] = "standard"
-    ranking: Literal["recent", "popular"] = "recent"
+    ranking: Literal["recent", "popular", "authority", "combined"] = "recent"
     tools: list[ToolName] = Field(default_factory=list)
     autonomy_level: int = Field(default=1, ge=0, le=2)
     owner_id: str = "owner"

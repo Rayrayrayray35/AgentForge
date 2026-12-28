@@ -354,6 +354,11 @@ async function testCampus() {
   await query.waitFor();
   assert.equal(await query.inputValue(), "高校招生、竞赛和奖学金");
   await form.getByLabel("最多条数").selectOption("5");
+  const order = form.getByLabel("新闻排序");
+  for (const key of ["recent", "popular", "authority", "combined"]) {
+    await order.selectOption(key);
+    assert.equal(await order.inputValue(), key);
+  }
   const ai = form.getByRole("switch", { name: "AI 生成简报" });
   if ((await ai.getAttribute("aria-checked")) === "true") await ai.click();
   await click("保存并预览");
@@ -361,6 +366,7 @@ async function testCampus() {
   await idle();
   const digest = p.locator(".digest-reader").first();
   await digest.waitFor();
+  assert.ok((await digest.innerText()).includes("综合推荐"));
   console.log((await digest.innerText()).slice(0, 1200));
   assert.deepEqual(await digest.locator(".digest-topic").allTextContents(), [
     "高校招生",

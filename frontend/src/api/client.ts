@@ -15,7 +15,7 @@ export interface Draft {
   autonomy_level: number;
   language: "zh" | "en";
   brief_style: "standard" | "analysis" | "short";
-  ranking: "recent" | "popular";
+  ranking: "recent" | "popular" | "authority" | "combined";
   news_mode: "offline" | "online";
   news_query: string;
   news_days: number;
