@@ -380,7 +380,10 @@ async function testCampus() {
   );
   assert.equal((await json("runs")).length, before);
   if (process.env.SHOTS)
-    await digest.screenshot({ path: process.env.SHOTS + "/campus.png" });
+    await digest.screenshot({
+      path: process.env.SHOTS + "/campus.png",
+      style: ".digest-reader { max-height: none !important; }",
+    });
   await size(390, "campus mobile");
   console.log("PASS: free campus live preview", links.length);
 }

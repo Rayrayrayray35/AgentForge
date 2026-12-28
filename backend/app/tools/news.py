@@ -183,7 +183,7 @@ ALIASES = {
 }
 NOTICES = {"高校招生": "招生简章", "竞赛": "竞赛 通知", "奖学金": "奖学金 公示"}
 NOTICE = re.compile(
-    "简章|公告|通知|公示|申请|报名|申报|招生计划|评选办法|截止|征集|招生章程|选拔|招生政策"
+    "简章|公告|通知|公示|申请(?:指南|流程|条件|时间|办法|材料|须知|开放)|报名(?!者)|申报|招生计划|评选办法|截止|征集|招生章程|选拔|招生政策"
 )
 CAMPUS = re.compile("大学|高校|学院|研究生|本科生|学科|校园|院校|高职|高考|专科生")
 
@@ -428,6 +428,19 @@ class NewsCollector:
                 )
         collect(jobs)
         fallback = []
+        if self.campus and not self.site and "news.google.com" in args["domains"]:
+            for topic, term in NOTICES.items():
+                if topic in self.topics and not any(
+                    r["topic"] == topic and r.get("notice") for r in rows
+                ):
+                    q = quote("site:edu.cn " + term)
+                    fallback.append(
+                        (
+                            "Google 新闻",
+                            f"https://news.google.com/rss/search?q={q}%20when%3A{self.days}d&hl=zh-CN&gl=CN&ceid=CN:zh-Hans",
+                            topic,
+                        )
+                    )
         if bing:
             for topic in self.topics:
                 if (

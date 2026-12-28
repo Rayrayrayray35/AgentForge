@@ -315,3 +315,8 @@ def test_free_site_constraint_and_web_fallback(monkeypatch):
     assert [a["url"] for a in result["results"]] == ["https://dept.test.edu.cn/notice"]
     assert "索引时间" in result["results"][0]["source"]
     assert collector.plan(news.ToolName.READ_FEED) is None
+
+
+def test_campus_notice_priority():
+    assert not news.NOTICE.search("大学招生形势变化，申请者增加")
+    assert news.NOTICE.search("大学招生申请指南")
