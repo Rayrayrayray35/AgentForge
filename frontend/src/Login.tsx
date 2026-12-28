@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { AlertTriangle, ChevronRight, LogIn } from "lucide-react";
 import { api, explain, setToken, type User } from "./api/client";
 import { BrandMark } from "./ui";
@@ -15,6 +15,25 @@ export default function Login({ onLogin }: { onLogin: (user: User) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
+  const [disconnected, mark] = useState(false);
+  useEffect(() => {
+    if (!disconnected) return;
+    const timer = setInterval(async () => {
+      try {
+        const result = await fetch("/health", {
+          cache: "no-store",
+          signal: AbortSignal.timeout(2000),
+        });
+        if (result.ok) {
+          mark(false);
+          setError("");
+        }
+      } catch {
+        /* Wait for a local tray restart. */
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [disconnected]);
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     setBusy(true);
@@ -24,6 +43,7 @@ export default function Login({ onLogin }: { onLogin: (user: User) => void }) {
       setToken(result.token);
       onLogin(result.user);
     } catch (e) {
+      mark(e instanceof TypeError);
       setError(explain(e));
     } finally {
       setBusy(false);
@@ -72,9 +92,14 @@ export default function Login({ onLogin }: { onLogin: (user: User) => void }) {
             <p className="notice" role="alert">
               <AlertTriangle />
               {error}
+              {disconnected ? " 正在自动重连…" : ""}
             </p>
           )}
-          <button className="primary login-submit" type="submit" disabled={busy}>
+          <button
+            className="primary login-submit"
+            type="submit"
+            disabled={busy}
+          >
             <LogIn />
             {busy ? "登录中…" : "登录"}
           </button>

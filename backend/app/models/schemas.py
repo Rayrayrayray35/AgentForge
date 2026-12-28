@@ -45,6 +45,9 @@ class SpecDraft(BaseModel):
     news_days: Literal[1, 3, 7, 30] = 7
     news_limit: int = Field(default=5, ge=1, le=8)
     use_ai: bool = True
+    language: Literal["zh", "en"] = "zh"
+    brief_style: Literal["standard", "short", "analysis"] = "standard"
+    ranking: Literal["recent", "popular"] = "recent"
     tools: list[ToolName] = Field(default_factory=list)
     autonomy_level: int = Field(default=1, ge=0, le=2)
     owner_id: str = "owner"

@@ -8,7 +8,7 @@ const p = await b.newPage({
   locale: "zh-CN",
 });
 const errors = [];
-p.setDefaultTimeout(4000);
+p.setDefaultTimeout(9000);
 p.on("pageerror", (e) => errors.push(e.message));
 const click = (name) =>
   p.getByRole("button", { name, exact: true }).first().click();
@@ -225,6 +225,17 @@ try {
   await account();
   await p.locator("dialog button").filter({ hasText: "模型设置" }).click();
   await see("模型与 API");
+  await click("测试连接");
+  await see("请先填写 API Key，再测试连接。");
+  await shot("model-check");
+  await p.route("**/api/specs", (r) => r.abort("failed"));
+  await refresh();
+  await see("重新连接");
+  await p.unrouteAll();
+  await p
+    .getByRole("button", { name: "重新连接" })
+    .waitFor({ state: "hidden", timeout: 12000 });
+  await idle();
   await size(390, "model");
   if (process.env.LIVE_NEWS === "1") {
     assert.equal((await json("model")).api_key_set, false);
@@ -245,14 +256,42 @@ try {
 }
 
 async function testNews() {
-  p.setDefaultTimeout(75000);
+  p.setDefaultTimeout(20000);
+  let realActivity = false;
+  p.on("response", (r) => {
+    if (r.url().includes("/api/progress/") && r.status() === 200)
+      realActivity = true;
+  });
   const before = (await json("runs")).length;
   await click("创建简报");
+  await p.locator("details.defaults summary").click();
+  await p.getByLabel("默认数量").selectOption("7");
+  await p.getByLabel("默认采集").selectOption("online");
+  await p
+    .locator("details.defaults")
+    .getByLabel("简报格式")
+    .selectOption("short");
+  await size(390, "default settings");
+  await size(1360, "default settings");
+  await click("保存偏好");
   await p
     .getByLabel("简报需求")
-    .fill("工作日早上8：30汇报人工智能领域热门新闻");
+    .fill("工作日早上八点半汇报三条人工智能领域热门新闻");
   await click("生成草稿");
-  await click("联网采集");
+  await p.getByLabel("搜索关键词").waitFor();
+  const form = p.locator(".form .news-settings");
+  assert.equal(await form.getByLabel("最多条数").inputValue(), "3");
+  assert.equal(await form.getByLabel("简报格式").inputValue(), "short");
+  assert.equal(await form.getByLabel("新闻排序").inputValue(), "popular");
+  await click("专业模式");
+  await see("工具目录");
+  await shot("expert");
+  await click("普通模式");
+  await form.getByLabel("最多条数").selectOption("5");
+  await see("需求与配置有差异");
+  await shot("conflict");
+  await click("按需求调整");
+  assert.equal(await form.getByLabel("最多条数").inputValue(), "3");
   assert.equal(await p.getByLabel("搜索关键词").inputValue(), "人工智能");
   const time = await p.getByLabel("执行时间").inputValue();
   assert.equal(time, "08:30");
@@ -272,7 +311,7 @@ async function testNews() {
     "news",
     links.map((a) => new URL(a).hostname),
   );
-  assert.ok(links.length > 0 && links.length <= 5);
+  assert.ok(links.length > 0 && links.length <= 3);
   assert.equal(new Set(links).size, links.length);
   assert.ok(
     links.every((a) => a.startsWith("https://") && !a.includes("example.com")),
@@ -295,5 +334,8 @@ async function testNews() {
   assert.ok((await p.locator(".digest-reader .news-link").count()) > 0);
   await shot("news-record");
   assert.deepEqual(errors, []);
-  console.log("PASS: live feeds, isolated test, citations and approval");
+  assert.ok(realActivity, "no authenticated activity response");
+  console.log(
+    "PASS: live feeds, preferences, modes, progress, conflict resolution, citations and approval",
+  );
 }

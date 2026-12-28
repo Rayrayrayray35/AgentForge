@@ -9,6 +9,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, StrictBool
 
 from app.api.routes import approvals, auth, health, model, runs, specs, system
+from app.services import progress
 from app.services.auth import (
     auth_required,
     dev_user,
@@ -113,6 +114,32 @@ async def serialize_workspace(request: Request, call_next):
         return await call_next(request)
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.headers.get("sec-fetch-site") == "cross-site":
         return JSONResponse({"detail": "Cross-site changes are disabled"}, status_code=403)
+    # Read only activity state outside the workspace lock. Cancellation is cooperative.
+    if path.startswith("/api/progress/") or path in {
+        "/api/system/schedule-preview",
+        "/api/specs/interpret",
+    }:
+        return await call_next(request)
+    task = request.headers.get("X-Activity")
+    if task and request.method == "POST" and (path == "/api/runs" or path.endswith("/dry-run")):
+        try:
+            task = str(uuid.UUID(task))
+        except ValueError:
+            return JSONResponse({"detail": "无效进度标识"}, status_code=422)
+        key = progress.key(request, task)
+        if key in progress.active:
+            return JSONResponse({"detail": "操作正在进行"}, status_code=409)
+        activity = progress.active[key] = progress.Activity()
+        token = progress.current.set(activity)
+        try:
+            return await locked_request(request, call_next)
+        finally:
+            progress.current.reset(token)
+            progress.active.pop(key, None)
+    return await locked_request(request, call_next)
+
+
+async def locked_request(request, call_next):
     async with app.state.lock:
         store = app.state.store
         count = get_runtime().audit.count()
@@ -157,6 +184,7 @@ def change_schedule(setting: ScheduleSetting):
     return workspace()
 
 
+app.include_router(progress.router, prefix="/api")
 app.include_router(health.router)
 app.include_router(auth.router, prefix="/api")
 app.include_router(specs.router, prefix="/api")

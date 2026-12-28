@@ -14,6 +14,7 @@ from app.services.briefing import offline_digest, online_digest
 from app.services.clock import ensure_utc, utcnow
 from app.services.delivery import ApprovalService, DeliveryService
 from app.services.policy import MAX_RUN_COST_USD, PolicyEngine
+from app.services.progress import current
 from app.tools.errors import (
     ToolError,
     ToolExecutionError,
@@ -520,7 +521,22 @@ class RunOrchestrator:
 
         observations: list[dict[str, Any]] = []
         search_urls: list[str] = []
+        activity = current.get()
+
+        def cancelled():
+            trace["error"] = "已取消本次操作，未发起投递"
+            self.audit.emit(trace_id, "run.cancelled", spec_id=resolved_id)
+            return self._finalize(trace, state=RunState.CANCELLED, budget=budget, trace_id=trace_id)
+
+        labels = {
+            ToolName.SEARCH_WEB: "搜索新闻",
+            ToolName.READ_FEED: "读取订阅源",
+            ToolName.FETCH_PAGE: "提取文章正文",
+            ToolName.PARSE_DOCUMENT: "解析文档",
+            ToolName.DIFF_SNAPSHOT: "对比历史快照",
+        }
         degraded_run = bool(degraded)
+        pending_snapshot = None
         try:
             for tool in declared_tools:
                 if tool == ToolName.SEND_DIGEST:
@@ -543,6 +559,8 @@ class RunOrchestrator:
                         previous_snapshot=previous_snapshot,
                         allowed_domains=effective_allowed,
                     )
+                if activity and not activity.advance(("" if news else "模拟 · ") + labels[tool]):
+                    return cancelled()
                 result = self._call_tool_with_retries(
                     tool,
                     args,
@@ -573,7 +591,7 @@ class RunOrchestrator:
                         "previous_sha256": observation.get("previous_sha256"),
                         "current_sha256": observation.get("current_sha256"),
                     }
-                    self._snapshots[resolved_id] = args["current"]
+                    pending_snapshot = args["current"]
         except BudgetExceededError as exc:
             trace["error"] = exc.reason
             event = (
@@ -624,12 +642,18 @@ class RunOrchestrator:
             if url not in sources:
                 sources.append(url)
         if news:
+            if activity and not activity.advance("核对时间、筛选并去重"):
+                return cancelled()
             articles = news.selected()
             if not articles:
-                trace["error"] = ("没有采集到符合条件的新闻。请检查网络，扩大时间范围或调整关键词。"
-                                  + " ".join(news.warnings))
+                trace["error"] = (
+                    "没有采集到符合条件的新闻。请检查网络，扩大时间范围或调整关键词。"
+                    + " ".join(news.warnings)
+                )
                 self.audit.emit(trace_id, "run.failed", reason=trace["error"], spec_id=resolved_id)
-                return self._finalize(trace, state=RunState.FAILED, budget=budget, trace_id=trace_id)
+                return self._finalize(
+                    trace, state=RunState.FAILED, budget=budget, trace_id=trace_id
+                )
             sources = [row["url"] for row in articles]
         source_domain_set = set(source_domains or [])
         for url in sources:
@@ -641,16 +665,33 @@ class RunOrchestrator:
                 source_domain_set.add(host)
 
         if news:
-            digest, ai_used = online_digest(news, articles, dict(self.model_config), spec.use_ai)
+            ai = spec.use_ai and self.model_config.get("api_key")
+            label = "AI 生成摘要" if ai else "整理新闻摘录"
+            if activity and not activity.advance(f"选中 {len(articles)} 条 · {label}"):
+                return cancelled()
+            digest, ai_used = online_digest(
+                news,
+                articles,
+                dict(self.model_config),
+                spec.use_ai,
+                spec.language,
+                spec.brief_style,
+            )
             degraded_run = degraded_run or bool(news.warnings)
-            trace["news"] = {"count": len(articles), "ai_used": ai_used, "warnings": news.warnings,
-                             "providers": sorted({row["via"] for row in articles})}
+            trace["news"] = {
+                "count": len(articles),
+                "ai_used": ai_used,
+                "warnings": news.warnings,
+                "providers": sorted({row["via"] for row in articles}),
+            }
             self.audit.emit(trace_id, "news.collected", **trace["news"])
         else:
             digest = offline_digest(name, prompt, observations)
-        outbound_cost = round(
-            budget.cost_usd + TOOL_COSTS_USD[ToolName.SEND_DIGEST], 6
-        )
+        if activity and not activity.advance("核对简报与审批策略", seal=True):
+            return cancelled()
+        if pending_snapshot is not None:
+            self._snapshots[resolved_id] = pending_snapshot
+        outbound_cost = round(budget.cost_usd + TOOL_COSTS_USD[ToolName.SEND_DIGEST], 6)
         decision = self.policy.check(
             autonomy_level=autonomy_level,
             recipient=recipient,

@@ -1,5 +1,10 @@
 # AgentForge
 
+[下载 Windows 桌面版](https://github.com/Rayrayrayray35/AgentForge/raw/refs/heads/build/windows-news/windows/AgentForge.exe) · [文件校验值](https://github.com/Rayrayrayray35/AgentForge/blob/build/windows-news/windows/AgentForge.exe.sha256) · [使用指南](docs/ui/README.md)
+
+桌面版支持托盘常驻、服务恢复、模型连接测试和可取消的运行进度。在简报编辑页可切换普通与专业模式，设置新草稿偏好，并核对自然语言识别出的配置。
+
+
 **A Natural-Language Studio for Recurring Briefing Agents**
 
 SAD（System Analysis and Design）课程项目。用户用自然语言描述一个周期性的信息简报需求，AgentForge 生成一份可检查、可验证、可版本化的 Agent Specification，并在**封闭的六工具目录**与**人工审批门**下运行。

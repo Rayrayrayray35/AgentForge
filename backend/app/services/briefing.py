@@ -28,7 +28,14 @@ def plain(value, limit):
     return " ".join(value.split())
 
 
-def summarize(articles, config):
+def summarize(articles, config, language="zh", style="standard"):
+    instruction = INSTRUCTIONS
+    if language == "en":
+        instruction = instruction.replace("中文", "英文") + "overview 和 summary 均用英文。"
+    if style == "short":
+        instruction += "每条限制为一句话，最多60个字符。"
+    if style == "analysis":
+        instruction += "每条分别说明事件和影响。仅推测的影响必须标注为推测。"
     evidence = [
         {
             "id": index,
@@ -41,7 +48,7 @@ def summarize(articles, config):
     ]
     reply = ModelClient(config).chat(
         [
-            {"role": "system", "content": INSTRUCTIONS},
+            {"role": "system", "content": instruction},
             {"role": "user", "content": mask_pii(json.dumps(evidence, ensure_ascii=False))},
         ],
         temperature=0.15,
@@ -61,20 +68,21 @@ def summarize(articles, config):
     return plain(data.get("overview"), 240), [mapping[i] for i in range(1, len(articles) + 1)]
 
 
-def online_digest(news, articles, config, use_ai):
+def online_digest(news, articles, config, use_ai, language="zh", style="standard"):
     mode = "新闻摘录"
     overview = ""
     summaries = []
     if use_ai and config.get("api_key"):
         try:
-            overview, summaries = summarize(articles, config)
+            overview, summaries = summarize(articles, config, language, style)
             mode = "AI 简报 · " + " ".join(config["model"].split())
         except ModelAPIError as exc:
-            reason = (
-                "请检查密钥和余额"
-                if exc.status_code in (401, 402, 403)
-                else "请检查模型设置或稍后重试"
-            )
+            reason = {
+                401: "请在模型设置中检查 API Key",
+                402: "请检查模型账户余额",
+                403: "请检查模型访问权限",
+                429: "调用受限，请检查额度或稍后重试",
+            }.get(exc.status_code, "请检查网络或在模型设置中测试连接")
             news.warnings.append(f"AI 服务不可用，已改用新闻摘录。{reason}。")
         except (KeyError, TypeError, ValueError, HTTPException, RecursionError, OSError):
             news.warnings.append("AI 未返回可核对的逐条摘要，已改用新闻摘录。")
@@ -85,13 +93,16 @@ def online_digest(news, articles, config, use_ai):
         f"**联网采集 · {mode}**",
         f"近 {news.days} 天 · {len(articles)} 条 · 北京时间 {news.now.astimezone(BEIJING):%Y年%m月%d日 %H:%M}",
     ]
+    if not summaries and language == "en":
+        news.warnings.append("英文摘要需要 AI，当前摘录保留新闻原文语言。")
     if overview:
         lines.extend(["## 导读", overview])
     for index, a in enumerate(articles):
         stamp = datetime.fromisoformat(a["published"]).astimezone(BEIJING)
         snippet = a["snippet"]
-        if len(snippet) > 160:
-            snippet = snippet[:159] + "…"
+        limit = {"short": 70, "analysis": 240}.get(style, 160)
+        if len(snippet) > limit:
+            snippet = snippet[: limit - 1] + "…"
         body = summaries[index] if summaries else snippet or "新闻源仅提供标题，详情请查看原文。"
         publisher = re.sub(r"[\[\]()]", "", a["source"])
         lines.extend(

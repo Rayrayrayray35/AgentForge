@@ -117,10 +117,12 @@ export function NextTimes({
         .catch((e) => {
           if (active) set({ cron, error: explain(e) });
         });
+    window.addEventListener("af:reconnected", update);
     const debounce = setTimeout(update, 280),
       interval = setInterval(update, 60000);
     return () => {
       active = false;
+      window.removeEventListener("af:reconnected", update);
       clearTimeout(debounce);
       clearInterval(interval);
     };
@@ -143,10 +145,12 @@ export function NextTimes({
   );
 }
 export default function Schedule({
+  professional,
   cron,
   change,
 }: {
   cron: string;
+  professional: boolean;
   change: (c: string) => void;
 }) {
   const [p, set] = useState(() => decode(cron));
@@ -180,7 +184,9 @@ export default function Schedule({
             <option value="work">工作日</option>
             <option value="weekly">每周</option>
             <option value="monthly">每月</option>
-            <option value="advanced">高级 · Cron</option>
+            {(professional || p.mode === "advanced") && (
+              <option value="advanced">高级 · Cron</option>
+            )}
           </select>
         </label>
         {p.mode === "advanced" ? (

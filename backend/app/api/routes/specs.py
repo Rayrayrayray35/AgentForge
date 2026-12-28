@@ -1,12 +1,14 @@
 from __future__ import annotations
 
+import re
 from datetime import UTC, datetime
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException
 
 from app.models.schemas import AgentSpec, SpecDraft, SpecStatus, ValidationResult
-from app.services.builder import BuilderAgent
+from app.services.builder import BuilderAgent, schedule_for
+from app.services.intent import clock_text, infer
 from app.services.model_client import ModelClient, ModelDraftProvider
 from app.services.runtime import Runtime, get_runtime
 from app.services.validator import SpecValidator
@@ -164,3 +166,17 @@ def dry_run(spec_id: str, version: int) -> dict:
         "cost_usd": result["cost_usd"],
         "state": result["state"],
     }
+
+
+@router.post("/interpret")
+def interpret(payload: dict[str, str]) -> dict:
+    text = payload.get("prompt", "").strip()
+    if not text or len(text) > 500:
+        raise HTTPException(422, "请输入 1 至 500 个字符")
+    try:
+        hints = infer(text)
+        if re.search(r"\d\s*(?:点|[:：]\d|am|pm)", clock_text(text), re.IGNORECASE):
+            hints["schedule"] = schedule_for(text, beijing=True)
+        return hints
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc

@@ -41,3 +41,10 @@
 联网时至少选择 search_web、read_feed 中的一项，并保留 send_digest。可选 fetch_page、diff_snapshot。parse_document 仅供离线模拟。网页搜索与 RSS 各并发访问最多两个预设来源。单次采集限制响应大小，禁止跟随重定向。对外链接仅作展示，正文只读取固定站点的文章路径。
 
 有来源不可用时会提示，降级结果需要人工审批。完全无结果时状态为 failed，error 给出建议，不产生可审批内容。联网运行的 trace.news 记录条数、入选来源、AI 是否成功以及降级原因。审批与试运行的预览保留 Markdown 复制格式。工具预算是模拟值，模型调用按服务商规则另计。
+
+## 需求解析、模型诊断与进度
+
+- `POST /specs/interpret` 接收 prompt，返回识别到的部分字段，供编辑器核对差异。使用本地规则，不调用模型，也不保存版本。新增字段 language 支持 zh、en，brief_style 支持 standard、short、analysis，ranking 支持 recent、popular。旧配置默认 zh、standard、recent。
+- `POST /model/test` 仅管理员可调用。接收与模型设置相同的配置，用临时参数发送一条测试消息，响应含 ok、message。不会覆盖已保存的参数。认证失败、余额不足、权限、限流及网络故障分别提供提示。
+- 试运行或手动运行时可在 POST 请求附带一次性 UUID 请求头 X-Activity。相同登录会话调用 `GET /progress/{uuid}` 读取 steps、elapsed、cancelled、sealed。进度与计划预览不排队等候运行结束。操作结束后释放进度，不同会话或已结束的标识返回 404。
+- `POST /progress/{uuid}/cancel` 在 sealed 为 false 时请求取消。正在进行的网络请求不会强制打断，下一阶段前停止，不生成投递审批。已进入最终策略检查时返回 sealed=true。试运行不产生正式记录，手动运行保留 cancelled 记录。断线后不自动重放运行请求。
